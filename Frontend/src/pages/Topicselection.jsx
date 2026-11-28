@@ -13,6 +13,7 @@ import {
   ArrowRight,
   LayoutGrid,
   List,
+  Radio,
 } from 'lucide-react';
 import { AppShell } from '../components/ui/AppShell';
 import { Card } from '../components/ui/Card';
@@ -27,6 +28,9 @@ const TopicSelection = () => {
   const [filter, setFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState('directory');
+  const [quizSource, setQuizSource] = useState('live');
+  const [quizDifficulty, setQuizDifficulty] = useState('all');
+  const [questionAmount, setQuestionAmount] = useState(8);
   const [userName] = useState(() => getDisplayName(getStoredUser()));
 
   const filters = ['All', 'Beginner', 'Intermediate', 'Advanced'];
@@ -115,19 +119,24 @@ const TopicSelection = () => {
     return matchesDifficulty && matchesSearch;
   });
 
+  const buildQuizPath = (topicId) =>
+    `/quiz/${topicId}?source=${encodeURIComponent(quizSource)}&difficulty=${encodeURIComponent(
+      quizDifficulty
+    )}&amount=${questionAmount}`;
+
   return (
     <AppShell userName={userName}>
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-6">
         <div>
           <p className="font-mono text-xs font-semibold uppercase tracking-widest text-primary mb-1">
-            Practice Directory
+            Practice Directory · Live API
           </p>
           <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-foreground">
-            CS Syllabus &amp; Diagnostic Quizzes
+            CS Syllabus &amp; Live Diagnostic Quizzes
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Each quiz serves 8 randomized questions on a 10-minute timer.
+            Questions are fetched live per CS subject via QuizAPI &amp; OpenTDB with instant explanations.
           </p>
         </div>
 
@@ -177,22 +186,77 @@ const TopicSelection = () => {
         </div>
       </div>
 
-      {/* Filter Pills */}
-      <div className="flex flex-wrap items-center gap-2 mb-6" role="group" aria-label="Filter by difficulty">
-        {filters.map((f) => (
-          <button
-            key={f}
-            type="button"
-            onClick={() => setFilter(f)}
-            className={`min-h-[44px] px-4 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-              filter === f
-                ? 'bg-foreground text-background border-foreground'
-                : 'bg-card text-muted-foreground border-border hover:text-foreground hover:bg-secondary'
-            }`}
-          >
-            {f}
-          </button>
-        ))}
+      {/* Filter Pills + Live Quiz Settings */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-6">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by difficulty">
+          {filters.map((f) => (
+            <button
+              key={f}
+              type="button"
+              onClick={() => setFilter(f)}
+              className={`min-h-[44px] px-4 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                filter === f
+                  ? 'bg-foreground text-background border-foreground'
+                  : 'bg-card text-muted-foreground border-border hover:text-foreground hover:bg-secondary'
+              }`}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1.5 px-3 h-10 rounded-lg border border-border bg-card text-xs">
+            <Radio size={13} className="text-success shrink-0" />
+            <label htmlFor="quiz-source-select" className="text-muted-foreground font-medium">
+              Source:
+            </label>
+            <select
+              id="quiz-source-select"
+              value={quizSource}
+              onChange={(e) => setQuizSource(e.target.value)}
+              className="bg-transparent font-semibold text-foreground outline-none cursor-pointer"
+            >
+              <option value="live" className="bg-card text-foreground">Live CS API (QuizAPI)</option>
+              <option value="opentdb" className="bg-card text-foreground">OpenTDB (Computers)</option>
+              <option value="opentdb_gadgets" className="bg-card text-foreground">OpenTDB (Cat 30 Gadgets)</option>
+              <option value="local" className="bg-card text-foreground">Offline Bank</option>
+            </select>
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 px-3 h-10 rounded-lg border border-border bg-card text-xs">
+            <label htmlFor="quiz-diff-select" className="text-muted-foreground font-medium">
+              Difficulty:
+            </label>
+            <select
+              id="quiz-diff-select"
+              value={quizDifficulty}
+              onChange={(e) => setQuizDifficulty(e.target.value)}
+              className="bg-transparent font-semibold text-foreground outline-none cursor-pointer"
+            >
+              <option value="all" className="bg-card text-foreground">Any</option>
+              <option value="easy" className="bg-card text-foreground">Easy</option>
+              <option value="medium" className="bg-card text-foreground">Medium</option>
+              <option value="hard" className="bg-card text-foreground">Hard</option>
+            </select>
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 px-3 h-10 rounded-lg border border-border bg-card text-xs">
+            <label htmlFor="quiz-amount-select" className="text-muted-foreground font-medium">
+              Questions:
+            </label>
+            <select
+              id="quiz-amount-select"
+              value={questionAmount}
+              onChange={(e) => setQuestionAmount(Number(e.target.value))}
+              className="bg-transparent font-semibold text-foreground outline-none cursor-pointer"
+            >
+              <option value={8} className="bg-card text-foreground">8 Qs</option>
+              <option value={10} className="bg-card text-foreground">10 Qs</option>
+              <option value={15} className="bg-card text-foreground">15 Qs</option>
+            </select>
+          </div>
+        </div>
       </div>
 
       {loading ? (
@@ -248,17 +312,18 @@ const TopicSelection = () => {
                     <Badge variant={getDifficultyVariant(difficulty)}>{difficulty}</Badge>
                   </div>
 
-                  <span className="font-mono text-xs font-semibold text-muted-foreground tabular-nums">
-                    {topic.question_count || 0} Qs
+                  <span className="font-mono text-xs font-semibold text-success tabular-nums flex items-center gap-1">
+                    <Radio size={12} />
+                    Live API
                   </span>
 
                   <div className="md:text-right">
                     <Button
                       variant="primary"
                       size="md"
-                      onClick={() => navigate(`/quiz/${topic.id}`)}
+                      onClick={() => navigate(buildQuizPath(topic.id))}
                     >
-                      Start Quiz
+                      Start Live Quiz
                       <ArrowRight size={14} />
                     </Button>
                   </div>
@@ -297,15 +362,16 @@ const TopicSelection = () => {
                 </div>
 
                 <div className="pt-4 border-t border-border flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                    {topic.question_count || 0} Qs
+                  <span className="font-mono text-xs text-success tabular-nums inline-flex items-center gap-1">
+                    <Radio size={12} />
+                    Live API
                   </span>
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => navigate(`/quiz/${topic.id}`)}
+                    onClick={() => navigate(buildQuizPath(topic.id))}
                   >
-                    Start Quiz
+                    Start Live Quiz
                     <ArrowRight size={13} />
                   </Button>
                 </div>

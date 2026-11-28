@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Clock,
   ChevronLeft,
@@ -7,6 +7,8 @@ import {
   CheckCircle,
   XCircle,
   MessageSquare,
+  Radio,
+  RotateCcw,
 } from 'lucide-react';
 import { AppShell } from '../components/ui/AppShell';
 import { Card } from '../components/ui/Card';
@@ -16,18 +18,27 @@ import { getDisplayName, getStoredUser } from '../lib/utils';
 
 const QuizPage = () => {
   const { topicId } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+
+  const sourceParam = searchParams.get('source') || 'live';
+  const difficultyParam = searchParams.get('difficulty') || 'all';
+  const amountParam = Number(searchParams.get('amount')) || 8;
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [topicName, setTopicName] = useState('Topic Quiz');
+  const [quizSessionId, setQuizSessionId] = useState(null);
+  const [providerLabel, setProviderLabel] = useState('Live CS Question API');
   const [quizData, setQuizData] = useState([]);
   const [answers, setAnswers] = useState({});
+  const [totalDuration, setTotalDuration] = useState(600);
   const [timeLeft, setTimeLeft] = useState(600);
   const [submitted, setSubmitted] = useState(false);
   const [results, setResults] = useState(null);
   const [reviewFilter, setReviewFilter] = useState('all');
   const [currentQuestion, setCurrentQuestion] = useState(0);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [userName] = useState(() => getDisplayName(getStoredUser()));
 
   const submitQuiz = useCallback(async () => {
@@ -60,8 +71,9 @@ const QuizPage = () => {
         body: JSON.stringify({
           userId: user.id,
           topicId: Number(topicId),
+          quizSessionId,
           answers: answersArray,
-          timeTaken: 600 - timeLeft,
+          timeTaken: Math.max(1, totalDuration - timeLeft),
         }),
       });
 
@@ -85,18 +97,34 @@ const QuizPage = () => {
     } finally {
       setSubmitting(false);
     }
-  }, [answers, navigate, quizData, submitted, submitting, timeLeft, topicId]);
+  }, [answers, navigate, quizData, quizSessionId, submitted, submitting, timeLeft, topicId, totalDuration]);
 
   useEffect(() => {
     const fetchQuizQuestions = async () => {
       try {
+        setLoading(true);
         const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-        const response = await fetch(`${API_URL}/api/quiz/start/${topicId}`);
+        const qs = new URLSearchParams({
+          source: sourceParam,
+          difficulty: difficultyParam,
+          amount: String(amountParam),
+        });
+        const response = await fetch(`${API_URL}/api/quiz/start/${topicId}?${qs.toString()}`);
         const data = await response.json();
 
         if (response.ok) {
-          setQuizData(data.questions || data);
+          const loadedQuestions = data.questions || data;
+          const durationSecs = Math.max(300, loadedQuestions.length * 75);
+          setQuizData(loadedQuestions);
+          setQuizSessionId(data.quizSessionId || null);
+          setProviderLabel(data.providerLabel || 'Live CS Question API');
           if (data.topicName) setTopicName(data.topicName);
+          setAnswers({});
+          setSubmitted(false);
+          setResults(null);
+          setCurrentQuestion(0);
+          setTotalDuration(durationSecs);
+          setTimeLeft(durationSecs);
         } else {
           alert(data.error || 'Failed to load quiz');
           navigate('/topics');
@@ -111,7 +139,7 @@ const QuizPage = () => {
     };
 
     fetchQuizQuestions();
-  }, [topicId, navigate]);
+  }, [topicId, sourceParam, difficultyParam, amountParam, reloadNonce, navigate]);
 
   useEffect(() => {
     if (loading || submitted) return;
@@ -225,7 +253,15 @@ const QuizPage = () => {
                   </div>
 
                   <div className="flex flex-wrap gap-3 shrink-0">
-                    <Button variant="primary" size="md" onClick={() => navigate('/dashboard')}>
+                    <Button
+                      variant="primary"
+                      size="md"
+                      onClick={() => setReloadNonce((n) => n + 1)}
+                    >
+                      <RotateCcw size={14} />
+                      New Live Quiz
+                    </Button>
+                    <Button variant="outline" size="md" onClick={() => navigate('/dashboard')}>
                       Go to Dashboard
                     </Button>
                     <Button variant="outline" size="md" onClick={() => navigate('/topics')}>
@@ -336,9 +372,15 @@ const QuizPage = () => {
               <div className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="font-mono text-xs font-semibold uppercase tracking-widest text-primary">
-                      {topicName}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-mono text-xs font-semibold uppercase tracking-widest text-primary">
+                        {topicName}
+                      </p>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-success/10 border border-success/30 px-2.5 py-0.5 text-[11px] font-medium text-success">
+                        <Radio size={11} />
+                        {providerLabel}
+                      </span>
+                    </div>
                     <h1 className="font-editorial text-2xl font-bold text-foreground mt-0.5">
                       Question {currentQuestion + 1} of {quizData.length}
                     </h1>
@@ -354,6 +396,18 @@ const QuizPage = () => {
 
                 {currentQ && (
                   <Card className="p-6 sm:p-7">
+                    {(currentQ.difficulty || currentQ.category) && (
+                      <div className="flex flex-wrap items-center gap-2 mb-3">
+                        {currentQ.category && (
+                          <Badge variant="outline">{currentQ.category}</Badge>
+                        )}
+                        {currentQ.difficulty && (
+                          <Badge variant="outline" className="uppercase">
+                            {currentQ.difficulty}
+                          </Badge>
+                        )}
+                      </div>
+                    )}
                     <h2 className="font-editorial text-xl font-bold text-foreground mb-6 leading-snug">
                       {currentQ.question_text || currentQ.question}
                     </h2>

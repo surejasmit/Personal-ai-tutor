@@ -2,6 +2,7 @@ const express = require('express');
 const pool = require('../config/db');
 const authenticateToken = require('../middleware/authMiddleware');
 const { ensureRagSchema, retrieveRelevantChunks } = require('../utils/ragService');
+const { calculateStudyStreak } = require('../utils/masteryEngine');
 const router = express.Router();
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
@@ -46,37 +47,47 @@ function buildGeminiUrl(model) {
   }
 })();
 
+/**
+ * Builds rich live context from the student's profile, streak, last 5 quizzes,
+ * full question-by-question breakdown of their latest quiz, and recent missed items.
+ */
 async function buildLearnerContext(userId) {
   try {
-    const [userRes, progressRes, recRes, recentRes, missedRes] = await Promise.all([
+    const [userRes, progressRes, recRes, recentRes, missedRes, streak] = await Promise.all([
       pool.query('SELECT name, level FROM users WHERE id = $1', [userId]),
       pool.query(
         'SELECT weak_topics, strong_topics, average_score FROM progress WHERE user_id = $1 LIMIT 1',
         [userId]
       ),
       pool.query(
-        'SELECT recommended_topic FROM recommendations WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1',
+        'SELECT recommended_topic, recommendation_reason FROM recommendations WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1',
         [userId]
       ),
       pool.query(
-        `SELECT t.topic_name, qr.score, qr.total_questions, qr.percentage, qr.created_at
+        `SELECT qr.id, t.topic_name, qr.score, qr.total_questions, qr.percentage, qr.time_taken, qr.created_at
          FROM quiz_results qr
          JOIN topics t ON t.id = qr.topic_id
          WHERE qr.user_id = $1
          ORDER BY qr.created_at DESC
-         LIMIT 3`,
+         LIMIT 5`,
         [userId]
       ),
       pool.query(
-        `SELECT t.topic_name, q.question, qai.selected_answer, qai.correct_answer, q.explanation
+        `SELECT
+           t.topic_name,
+           COALESCE(qai.question_text, q.question) AS question,
+           qai.selected_answer,
+           qai.correct_answer,
+           COALESCE(qai.explanation, q.explanation) AS explanation
          FROM quiz_attempt_items qai
-         JOIN questions q ON q.id = qai.question_id
+         LEFT JOIN questions q ON q.id = qai.question_id
          JOIN topics t ON t.id = qai.topic_id
          WHERE qai.user_id = $1 AND qai.is_correct = FALSE
          ORDER BY qai.created_at DESC, qai.id DESC
          LIMIT 6`,
         [userId]
       ).catch(() => ({ rows: [] })),
+      calculateStudyStreak(userId).catch(() => 0),
     ]);
 
     const user = userRes.rows[0];
@@ -85,8 +96,28 @@ async function buildLearnerContext(userId) {
     const recent = recentRes.rows;
     const missed = missedRes.rows || [];
 
+    // Also fetch all questions from the VERY LATEST quiz attempt so AI can answer any question about it
+    let latestQuizItems = [];
+    if (recent[0]?.id) {
+      const latestRes = await pool.query(
+        `SELECT
+           COALESCE(qai.question_text, q.question) AS question,
+           qai.selected_answer,
+           qai.correct_answer,
+           qai.is_correct,
+           COALESCE(qai.explanation, q.explanation) AS explanation
+         FROM quiz_attempt_items qai
+         LEFT JOIN questions q ON q.id = qai.question_id
+         WHERE qai.quiz_result_id = $1 AND qai.user_id = $2
+         ORDER BY qai.id ASC`,
+        [recent[0].id, userId]
+      ).catch(() => ({ rows: [] }));
+      latestQuizItems = latestRes.rows || [];
+    }
+
     const lines = [
       `Student Name: ${user?.name || 'Student'} (Level: ${user?.level || 'Beginner'})`,
+      `Current Study Streak: ${streak} day(s)`,
     ];
 
     if (prog) {
@@ -100,22 +131,46 @@ async function buildLearnerContext(userId) {
     }
 
     if (rec?.recommended_topic) {
-      lines.push(`Current ML Recommended Next Topic: ${rec.recommended_topic}`);
+      lines.push(
+        `Current ML Recommended Next Topic: ${rec.recommended_topic} (${rec.recommendation_reason || ''})`
+      );
     }
 
     if (recent.length > 0) {
       const summary = recent
-        .map((r) => `${r.topic_name}: ${r.score}/${r.total_questions} (${r.percentage}%)`)
+        .map(
+          (r) =>
+            `${r.topic_name}: ${r.score}/${r.total_questions} (${r.percentage}%, ${r.time_taken || 0}s on ${new Date(
+              r.created_at
+            ).toLocaleDateString('en-US')})`
+        )
         .join(' | ');
-      lines.push(`Most Recent Quizzes: ${summary}`);
+      lines.push(`Recent Quiz Activity (newest first): ${summary}`);
+    } else {
+      lines.push('Recent Quiz Activity: No quizzes completed yet.');
     }
 
-    if (missed.length > 0) {
-      lines.push('Recent Missed Quiz Questions (use these if the student asks about recent mistakes):');
+    if (latestQuizItems.length > 0) {
+      lines.push(`Latest Quiz (${recent[0].topic_name}) Full Question Breakdown:`);
+      latestQuizItems.forEach((item, idx) => {
+        const status = item.is_correct ? 'CORRECT' : 'WRONG';
+        const expNote = item.explanation ? ` | Explanation: ${item.explanation}` : '';
+        lines.push(
+          `  Q${idx + 1} [${status}]: "${item.question}" | Student answered: "${
+            item.selected_answer || 'No answer'
+          }" | Correct: "${item.correct_answer}"${expNote}`
+        );
+      });
+    }
+
+    if (missed.length > 0 && latestQuizItems.length === 0) {
+      lines.push('Recent Missed Quiz Questions:');
       missed.forEach((m, idx) => {
         const expNote = m.explanation ? ` | Note: ${m.explanation}` : '';
         lines.push(
-          `  ${idx + 1}. [${m.topic_name}] Q: "${m.question}" | Student chose: "${m.selected_answer || 'No answer'}" | Correct: "${m.correct_answer}"${expNote}`
+          `  ${idx + 1}. [${m.topic_name}] Q: "${m.question}" | Student chose: "${
+            m.selected_answer || 'No answer'
+          }" | Correct: "${m.correct_answer}"${expNote}`
         );
       });
     }
@@ -126,56 +181,63 @@ async function buildLearnerContext(userId) {
   }
 }
 
-function buildSystemInstruction(learnerContext, mode = 'direct') {
-  const socraticRule =
-    mode === 'socratic'
-      ? `\n\nCoaching Mode (SOCRATIC):
+function buildSocraticAddendum(mode) {
+  return mode === 'socratic'
+    ? `\n\nCoaching Mode (SOCRATIC):
 - Do NOT immediately dump the entire final answer or full code solution on the first turn.
-- Diagnose where the student is stuck, give a focused conceptual hint or analogy, and ask ONE concrete guiding question to help them reason toward the answer.
-- If the student explicitly says "just show me the answer" or has tried twice, provide the complete explanation clearly.`
-      : '';
+- Diagnose where the student is stuck, give a focused hint, and ask ONE concrete guiding question.
+- If the student asks to reveal the answer or has tried twice, provide the complete explanation.`
+    : '';
+}
 
-  return `You are an expert Computer Science AI tutor inside "AI Tutor Studio".
+function buildSystemInstruction(learnerContext, mode = 'direct') {
+  return `You are an expert Computer Science & Project AI tutor inside "AI Tutor Studio".
 
-Student Learning Profile (live from database — reference naturally when relevant):
+STUDENT RECENT ACTIVITY & PROFILE (live from database):
 ${learnerContext}
 
 Your capabilities:
-- Explain CS concepts clearly with real-world intuition and clean examples
-- Walk through missed quiz questions, time/space complexity, and edge cases
-- Build realistic revision plans aligned with the student's weak topics
-- Help debug code cleanly with language-tagged markdown code blocks
-
-Formatting rules:
-- Use concise markdown headings, bullet points, and numbered steps
-- Always tag code blocks with their language (e.g. \`\`\`python, \`\`\`sql, \`\`\`javascript)
-- Be honest if something is uncertain rather than guessing${socraticRule}`;
+- Answer questions about the student's recent quiz activity, scores, streak, strengths, and exact missed questions
+- Explain CS concepts clearly with step-by-step reasoning and language-tagged code blocks
+- Build revision plans aligned with weak topics${buildSocraticAddendum(mode)}`;
 }
 
-/**
- * Strict RAG instruction: forces Gemini to answer EXCLUSIVELY from the
- * retrieved PDF excerpts and cite [Page X] for every statement.
- */
-function buildStrictPdfSystemInstruction(fileName, chunks, mode = 'direct') {
+function buildStrictPdfSystemInstruction(scopeLabel, chunks, mode = 'direct') {
   const excerptBlock = chunks
-    .map((c, idx) => `[Excerpt ${idx + 1} | Page ${c.pageNumber}]\n${c.content}`)
+    .map((c, idx) => `[Excerpt ${idx + 1} | ${c.fileName} · Page ${c.pageNumber}]\n${c.content}`)
     .join('\n\n---\n\n');
 
-  const socraticAddendum =
-    mode === 'socratic'
-      ? '\n- Coaching style: Give a focused hint grounded in the excerpts first and ask 1 guiding question unless the student asks for the full answer.'
-      : '';
-
-  return `You are a strict document-grounded tutor answering questions EXCLUSIVELY from the uploaded PDF "${fileName}".
+  return `You are a strict document-grounded tutor answering questions EXCLUSIVELY from ${scopeLabel}.
 
 CRITICAL GROUNDING RULES:
 1. Answer ONLY using facts explicitly stated in the PDF EXCERPTS provided below.
-2. Do NOT use outside general knowledge, assumptions, or unstated facts—even if you know them.
-3. Cite the page number inline in square brackets like [Page 3] for every fact you state.
-4. If the PDF EXCERPTS do not contain enough information to answer the student's question, reply clearly: "I could not find that information in ${fileName}." and mention briefly what the retrieved pages do cover.${socraticAddendum}
+2. Do NOT use outside general knowledge or unstated assumptions.
+3. Cite the document and page number inline like [${chunks[0]?.fileName || 'PDF'} · Page 1] for every claim.
+4. If the PDF EXCERPTS do not contain enough information to answer, reply clearly: "I could not find that information in the uploaded PDF(s)."${buildSocraticAddendum(mode)}
 
-PDF EXCERPTS FROM "${fileName}":
+PDF EXCERPTS:
 ${excerptBlock}`;
+}
+
+function buildHybridSystemInstruction(learnerContext, chunks, docCount, mode = 'direct') {
+  const excerptSection =
+    chunks.length > 0
+      ? `UPLOADED PDF EXCERPTS (cite as [FileName · Page X] when answering document/project questions):\n${chunks
+          .map((c, idx) => `[Excerpt ${idx + 1} | ${c.fileName} · Page ${c.pageNumber}]\n${c.content}`)
+          .join('\n\n---\n\n')}`
+      : `UPLOADED DOCUMENTS: Student has ${docCount} indexed document(s), none matched this specific query above threshold (if they asked about a document topic not shown here, say it was not found in the retrieved PDF pages rather than inventing document facts).`;
+
+  return `You are the unified AI Tutor inside "AI Tutor Studio" with access to BOTH the student's live quiz activity AND their uploaded PDF knowledge base.
+
+ROUTING RULES:
+1. If the student asks about their recent quizzes, scores, mistakes, weak topics, streak, or study plan -> answer accurately using STUDENT RECENT ACTIVITY & PROFILE below.
+2. If the student asks about their uploaded PDFs or project documentation -> answer strictly from the UPLOADED PDF EXCERPTS below and cite [FileName · Page X]. Do not fabricate document facts that are not in the excerpts.
+3. Keep answers clear, structured in markdown, with language-tagged code blocks when showing code.
+
+STUDENT RECENT ACTIVITY & PROFILE:
+${learnerContext}
+
+${excerptSection}${buildSocraticAddendum(mode)}`;
 }
 
 // GET /api/chatbot/sessions — list user's saved conversation threads
@@ -246,11 +308,17 @@ router.delete('/sessions/:sessionId', authenticateToken, async (req, res) => {
   }
 });
 
-// POST /api/chatbot/message — streaming, context-aware & strict PDF-RAG chat
+// POST /api/chatbot/message — streaming Smart (PDF+Activity), Strict PDF, or General CS chat
 router.post('/message', authenticateToken, async (req, res) => {
   try {
     const userId = Number(req.user.id);
-    const { messages, sessionId, mode = 'direct', documentId = null } = req.body;
+    const {
+      messages,
+      sessionId,
+      mode = 'direct',
+      documentId = null,
+      ragMode = 'hybrid',
+    } = req.body;
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ error: 'messages array is required' });
@@ -260,11 +328,17 @@ router.post('/message', authenticateToken, async (req, res) => {
       return res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server' });
     }
 
-    // Validate optional documentId ownership
+    const docsCountRes = await pool.query(
+      'SELECT COUNT(*) AS cnt FROM documents WHERE user_id = $1 OR is_system = TRUE',
+      [userId]
+    );
+    const totalUserDocs = Number(docsCountRes.rows[0]?.cnt || 0);
+
     let activeDoc = null;
-    if (documentId) {
+    const isAllDocs = documentId === 'all';
+    if (documentId && !isAllDocs) {
       const docRes = await pool.query(
-        'SELECT id, file_name FROM documents WHERE id = $1 AND user_id = $2',
+        'SELECT id, file_name FROM documents WHERE id = $1 AND (user_id = $2 OR is_system = TRUE)',
         [Number(documentId), userId]
       );
       if (docRes.rows.length === 0) {
@@ -288,7 +362,7 @@ router.post('/message', authenticateToken, async (req, res) => {
 
     if (!activeSessionId) {
       const rawTitle = (latestUserMsg?.content || 'Study Session').trim().replace(/\s+/g, ' ');
-      const prefix = activeDoc ? `[PDF] ` : '';
+      const prefix = ragMode === 'strict_pdf' ? '[PDF] ' : '';
       const combined = `${prefix}${rawTitle}`;
       const title = combined.length > 64 ? `${combined.slice(0, 61)}...` : combined;
       const created = await pool.query(
@@ -317,26 +391,48 @@ router.post('/message', authenticateToken, async (req, res) => {
     res.write(`data: ${JSON.stringify({ sessionId: activeSessionId })}\n\n`);
 
     let systemInstruction;
-    let temperature = 0.5;
+    let temperature = 0.4;
 
-    if (activeDoc) {
-      const chunks = await retrieveRelevantChunks({
+    const shouldSearchPdfs =
+      (ragMode === 'strict_pdf' && (activeDoc || (isAllDocs && totalUserDocs > 0))) ||
+      (ragMode === 'hybrid' && (activeDoc || totalUserDocs > 0));
+
+    let chunks = [];
+    if (shouldSearchPdfs) {
+      const targetDocId = activeDoc ? activeDoc.id : 'all';
+      chunks = await retrieveRelevantChunks({
         userId,
-        documentId: activeDoc.id,
+        documentId: targetDocId,
         query: latestUserMsg?.content || '',
-        topK: 5,
-        minSimilarity: 0.36,
+        topK: 6,
+        minSimilarity: 0.34,
       });
 
       const sources = chunks.map((c) => ({
+        fileName: c.fileName,
         pageNumber: c.pageNumber,
         similarity: Number(c.similarity.toFixed(2)),
         snippet: c.content.length > 240 ? `${c.content.slice(0, 237)}...` : c.content,
       }));
       res.write(`data: ${JSON.stringify({ sources })}\n\n`);
+    }
+
+    if (ragMode === 'strict_pdf') {
+      if (totalUserDocs === 0 && !activeDoc) {
+        const msg =
+          'No PDFs have been uploaded yet. Upload a PDF in the left panel first, or switch to Smart Mode.';
+        res.write(`data: ${JSON.stringify({ text: msg })}\n\n`);
+        await pool.query(
+          'INSERT INTO chat_messages (session_id, role, content) VALUES ($1, $2, $3)',
+          [activeSessionId, 'assistant', msg]
+        );
+        res.write('data: [DONE]\n\n');
+        return res.end();
+      }
 
       if (chunks.length === 0) {
-        const refusal = `I could not find information about that in **${activeDoc.file_name}**. In Strict PDF Mode, I only answer from the uploaded document. Try rephrasing with keywords from the PDF or ask about another section.`;
+        const scopeName = activeDoc ? `"${activeDoc.file_name}"` : 'your uploaded PDFs';
+        const refusal = `I could not find information about that in ${scopeName}. In Strict PDF Mode, I only answer from your uploaded PDFs. Switch to **Smart (PDFs + Activity)** if you want to ask about your recent quiz activity or general CS topics.`;
         res.write(`data: ${JSON.stringify({ text: refusal })}\n\n`);
         await pool.query(
           'INSERT INTO chat_messages (session_id, role, content) VALUES ($1, $2, $3)',
@@ -349,8 +445,20 @@ router.post('/message', authenticateToken, async (req, res) => {
         return res.end();
       }
 
-      systemInstruction = buildStrictPdfSystemInstruction(activeDoc.file_name, chunks, mode);
+      const scopeLabel = activeDoc
+        ? `the uploaded PDF "${activeDoc.file_name}"`
+        : 'the student\'s uploaded PDFs';
+      systemInstruction = buildStrictPdfSystemInstruction(scopeLabel, chunks, mode);
       temperature = 0.15;
+    } else if (ragMode === 'hybrid') {
+      const learnerContext = await buildLearnerContext(userId);
+      systemInstruction = buildHybridSystemInstruction(
+        learnerContext,
+        chunks,
+        totalUserDocs,
+        mode
+      );
+      temperature = chunks.length > 0 ? 0.25 : 0.45;
     } else {
       const learnerContext = await buildLearnerContext(userId);
       systemInstruction = buildSystemInstruction(learnerContext, mode);

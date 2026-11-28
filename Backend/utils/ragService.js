@@ -4,11 +4,12 @@ const pool = require('../config/db');
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const EMBED_MODEL = 'models/gemini-embedding-001';
 const EMBED_DIM = 768;
+const MAX_CHUNKS_PER_DOC = 2000;
 
 let schemaReadyPromise = null;
 
 /**
- * Ensures pgvector extension and RAG tables exist once per server lifecycle.
+ * Ensures pgvector extension and RAG tables (including shared `is_system` PDFs) exist.
  */
 async function ensureRagSchema() {
   if (!schemaReadyPromise) {
@@ -18,22 +19,28 @@ async function ensureRagSchema() {
 
         CREATE TABLE IF NOT EXISTS documents (
           id SERIAL PRIMARY KEY,
-          user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          user_id INT REFERENCES users(id) ON DELETE CASCADE,
           file_name VARCHAR(255) NOT NULL,
           page_count INT NOT NULL DEFAULT 1,
           chunk_count INT NOT NULL DEFAULT 0,
+          is_system BOOLEAN NOT NULL DEFAULT FALSE,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+
+        ALTER TABLE documents ALTER COLUMN user_id DROP NOT NULL;
+        ALTER TABLE documents ADD COLUMN IF NOT EXISTS is_system BOOLEAN NOT NULL DEFAULT FALSE;
 
         CREATE TABLE IF NOT EXISTS document_chunks (
           id SERIAL PRIMARY KEY,
           document_id INT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-          user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          user_id INT REFERENCES users(id) ON DELETE CASCADE,
           page_number INT NOT NULL DEFAULT 1,
           chunk_index INT NOT NULL DEFAULT 0,
           content TEXT NOT NULL,
           embedding vector(${EMBED_DIM}) NOT NULL
         );
+
+        ALTER TABLE document_chunks ALTER COLUMN user_id DROP NOT NULL;
 
         CREATE INDEX IF NOT EXISTS idx_document_chunks_doc_user
           ON document_chunks (document_id, user_id);
@@ -59,9 +66,6 @@ ensureRagSchema().catch((err) => {
   console.error('RAG schema initialization error (non-fatal):', err.message);
 });
 
-/**
- * Extracts text page-by-page from a PDF Buffer using pdf-parse v2.
- */
 async function extractPdfPages(buffer) {
   const parser = new PDFParse({ data: buffer });
   try {
@@ -82,9 +86,6 @@ async function extractPdfPages(buffer) {
   }
 }
 
-/**
- * Splits page text into overlapping chunks while preserving page numbers.
- */
 function chunkPages(pages, { chunkSize = 900, overlap = 150 } = {}) {
   const chunks = [];
   let globalIndex = 0;
@@ -106,7 +107,6 @@ function chunkPages(pages, { chunkSize = 900, overlap = 150 } = {}) {
     while (start < text.length) {
       let end = Math.min(start + chunkSize, text.length);
 
-      // Prefer breaking on a clean space boundary near the target end
       if (end < text.length) {
         const lastSpace = text.lastIndexOf(' ', end);
         if (lastSpace > start + Math.floor(chunkSize * 0.6)) {
@@ -131,16 +131,10 @@ function chunkPages(pages, { chunkSize = 900, overlap = 150 } = {}) {
   return chunks;
 }
 
-/**
- * Formats a numeric vector array into pgvector literal string "[0.1,0.2,...]".
- */
 function toPgVector(values) {
   return `[${values.join(',')}]`;
 }
 
-/**
- * Generates embeddings in batches via Gemini batchEmbedContents API.
- */
 async function embedDocuments(texts) {
   if (!GEMINI_API_KEY) {
     throw new Error('GEMINI_API_KEY is not configured');
@@ -182,9 +176,6 @@ async function embedDocuments(texts) {
   return vectors;
 }
 
-/**
- * Generates a single query embedding via Gemini embedContent API.
- */
 async function embedQuery(queryText) {
   if (!GEMINI_API_KEY) {
     throw new Error('GEMINI_API_KEY is not configured');
@@ -213,41 +204,49 @@ async function embedQuery(queryText) {
   return data.embedding.values;
 }
 
-/**
- * Parses, chunks, embeds, and stores a PDF document in PostgreSQL.
- */
-async function ingestPdfDocument({ userId, fileName, buffer }) {
+async function savePagesAsDocument({
+  userId = null,
+  fileName,
+  totalPages,
+  pages,
+  isSystem = false,
+  replaceExisting = false,
+}) {
   await ensureRagSchema();
-
-  const { totalPages, pages } = await extractPdfPages(buffer);
-  if (pages.length === 0) {
-    const err = new Error(
-      'No readable text found in this PDF. Scanned image-only PDFs are not supported yet.'
-    );
-    err.statusCode = 400;
-    throw err;
-  }
 
   const chunks = chunkPages(pages);
   if (chunks.length === 0) {
-    const err = new Error('Could not extract text chunks from this PDF.');
+    const err = new Error('Could not extract text chunks from this document.');
     err.statusCode = 400;
     throw err;
   }
 
-  // Guard huge textbooks from exhausting single-request limits
-  const cappedChunks = chunks.slice(0, 250);
+  const cappedChunks = chunks.slice(0, MAX_CHUNKS_PER_DOC);
   const embeddings = await embedDocuments(cappedChunks.map((c) => c.content));
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
 
+    if (replaceExisting) {
+      if (isSystem) {
+        await client.query(
+          'DELETE FROM documents WHERE is_system = TRUE AND file_name = $1',
+          [fileName]
+        );
+      } else {
+        await client.query(
+          'DELETE FROM documents WHERE user_id = $1 AND file_name = $2',
+          [userId, fileName]
+        );
+      }
+    }
+
     const docRes = await client.query(
-      `INSERT INTO documents (user_id, file_name, page_count, chunk_count)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id, file_name, page_count, chunk_count, created_at`,
-      [userId, fileName, totalPages || pages.length, cappedChunks.length]
+      `INSERT INTO documents (user_id, file_name, page_count, chunk_count, is_system)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, file_name, page_count, chunk_count, is_system, created_at`,
+      [isSystem ? null : userId, fileName, totalPages || pages.length, cappedChunks.length, isSystem]
     );
     const doc = docRes.rows[0];
 
@@ -258,7 +257,7 @@ async function ingestPdfDocument({ userId, fileName, buffer }) {
          VALUES ($1, $2, $3, $4, $5, $6::vector)`,
         [
           doc.id,
-          userId,
+          isSystem ? null : userId,
           chunk.pageNumber,
           chunk.chunkIndex,
           chunk.content,
@@ -277,45 +276,115 @@ async function ingestPdfDocument({ userId, fileName, buffer }) {
   }
 }
 
+async function ingestPdfDocument({
+  userId = null,
+  fileName,
+  buffer,
+  isSystem = false,
+  replaceExisting = false,
+}) {
+  const { totalPages, pages } = await extractPdfPages(buffer);
+  if (pages.length === 0) {
+    const err = new Error(
+      `No readable text found in "${fileName}". Scanned image-only PDFs are not supported yet.`
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+
+  return savePagesAsDocument({
+    userId,
+    fileName,
+    totalPages,
+    pages,
+    isSystem,
+    replaceExisting,
+  });
+}
+
+async function ingestTextDocument({
+  userId = null,
+  fileName,
+  sections,
+  isSystem = false,
+  replaceExisting = true,
+}) {
+  const pages = sections
+    .map((text, idx) => ({
+      pageNumber: idx + 1,
+      text: String(text || '').replace(/\s+/g, ' ').trim(),
+    }))
+    .filter((p) => p.text.length > 0);
+
+  return savePagesAsDocument({
+    userId,
+    fileName,
+    totalPages: pages.length,
+    pages,
+    isSystem,
+    replaceExisting,
+  });
+}
+
 /**
- * Retrieves the top-K most relevant PDF chunks for a user query using cosine similarity.
+ * Retrieves top-K relevant chunks across either one specific documentId
+ * or ALL documents visible to the user (user's uploads + built-in `is_system` PDFs).
  */
 async function retrieveRelevantChunks({
   userId,
-  documentId,
+  documentId = 'all',
   query,
-  topK = 5,
-  minSimilarity = 0.36,
+  topK = 6,
+  minSimilarity = 0.34,
 }) {
   await ensureRagSchema();
 
   const queryVec = await embedQuery(query);
   const vecLiteral = toPgVector(queryVec);
 
-  const res = await pool.query(
-    `SELECT
-       id,
-       page_number AS "pageNumber",
-       chunk_index AS "chunkIndex",
-       content,
-       1 - (embedding <=> $1::vector) AS similarity
-     FROM document_chunks
-     WHERE document_id = $2 AND user_id = $3
-     ORDER BY embedding <=> $1::vector ASC
-     LIMIT $4`,
-    [vecLiteral, documentId, userId, topK]
-  );
+  const searchAll = documentId === 'all' || documentId === null || documentId === undefined;
+  const sql = searchAll
+    ? `SELECT
+         dc.id,
+         dc.document_id AS "documentId",
+         d.file_name AS "fileName",
+         dc.page_number AS "pageNumber",
+         dc.chunk_index AS "chunkIndex",
+         dc.content,
+         1 - (dc.embedding <=> $1::vector) AS similarity
+       FROM document_chunks dc
+       JOIN documents d ON d.id = dc.document_id
+       WHERE dc.user_id = $2 OR d.is_system = TRUE
+       ORDER BY dc.embedding <=> $1::vector ASC
+       LIMIT $3`
+    : `SELECT
+         dc.id,
+         dc.document_id AS "documentId",
+         d.file_name AS "fileName",
+         dc.page_number AS "pageNumber",
+         dc.chunk_index AS "chunkIndex",
+         dc.content,
+         1 - (dc.embedding <=> $1::vector) AS similarity
+       FROM document_chunks dc
+       JOIN documents d ON d.id = dc.document_id
+       WHERE dc.document_id = $2 AND (dc.user_id = $3 OR d.is_system = TRUE)
+       ORDER BY dc.embedding <=> $1::vector ASC
+       LIMIT $4`;
 
-  const allMatches = res.rows.map((r) => ({
-    ...r,
-    similarity: Number(r.similarity),
-  }));
+  const params = searchAll
+    ? [vecLiteral, userId, topK]
+    : [vecLiteral, Number(documentId), userId, topK];
 
-  return allMatches.filter((item) => item.similarity >= minSimilarity);
+  const res = await pool.query(sql, params);
+
+  return res.rows
+    .map((r) => ({ ...r, similarity: Number(r.similarity) }))
+    .filter((item) => item.similarity >= minSimilarity);
 }
 
 module.exports = {
   ensureRagSchema,
   ingestPdfDocument,
+  ingestTextDocument,
   retrieveRelevantChunks,
 };

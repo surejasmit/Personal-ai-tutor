@@ -14,9 +14,9 @@ import {
   History,
   FileText,
   Upload,
-  X,
   ChevronDown,
   ChevronUp,
+  Layers,
 } from 'lucide-react';
 import { AppShell } from '../components/ui/AppShell';
 import { Button } from '../components/ui/Button';
@@ -104,7 +104,6 @@ const MessageBubble = ({ message }) => {
           />
         )}
 
-        {/* Grounded PDF Source Citations */}
         {!isUser && sources.length > 0 && (
           <div className="pt-1">
             <button
@@ -114,7 +113,7 @@ const MessageBubble = ({ message }) => {
             >
               <FileText size={13} className="text-brand-green" />
               <span>
-                Sources from PDF ({sources.length} excerpt{sources.length !== 1 ? 's' : ''})
+                Sources cited ({sources.length} excerpt{sources.length !== 1 ? 's' : ''})
               </span>
               {showSources ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
             </button>
@@ -127,10 +126,10 @@ const MessageBubble = ({ message }) => {
                     className="rounded-lg border border-border bg-card px-3.5 py-2.5 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="font-mono font-bold text-foreground">
-                        Page {src.pageNumber}
+                      <span className="font-mono font-bold text-foreground truncate">
+                        {src.fileName ? `${src.fileName} · ` : ''}Page {src.pageNumber}
                       </span>
-                      <span className="font-mono text-[11px] text-muted-foreground">
+                      <span className="font-mono text-[11px] text-muted-foreground shrink-0">
                         {Math.round(src.similarity * 100)}% match
                       </span>
                     </div>
@@ -170,18 +169,18 @@ const TypingIndicator = () => (
   </div>
 );
 
-const generalSuggestions = [
-  { tag: 'ROADMAP', text: 'Create a roadmap for my weakest topics' },
-  { tag: 'CONCEPTS', text: 'Explain Python OOP concepts with examples' },
-  { tag: 'DSA', text: 'Data Structures & Algorithms study plan' },
-  { tag: 'ML', text: 'Explain how Machine Learning works' },
+const smartSuggestions = [
+  { tag: 'ACTIVITY', text: 'How did I perform on my recent quiz and what did I miss?' },
+  { tag: 'PROJECT', text: 'Explain the architecture and features of this Personal AI Tutor project' },
+  { tag: 'PDF', text: 'Summarize the key concepts from my uploaded PDFs' },
+  { tag: 'PLAN', text: 'Build a revision plan based on my weak topics' },
 ];
 
-const pdfSuggestions = [
-  { tag: 'SUMMARY', text: 'Summarize the key concepts covered in this PDF' },
-  { tag: 'TERMS', text: 'List the important definitions from this PDF with page numbers' },
-  { tag: 'QUIZ', text: 'Create 5 multiple-choice questions strictly from this PDF' },
-  { tag: 'EXPLAIN', text: 'Explain the main example or algorithm described in this PDF' },
+const strictPdfSuggestions = [
+  { tag: 'SUMMARY', text: 'Summarize the main concepts covered in the selected PDF(s)' },
+  { tag: 'TERMS', text: 'List key definitions with page citations from the PDF(s)' },
+  { tag: 'QUIZ', text: 'Create 5 practice questions strictly from the uploaded PDF(s)' },
+  { tag: 'EXPLAIN', text: 'Explain the main algorithm or topic described in the PDF(s)' },
 ];
 
 const Chatbot = () => {
@@ -190,8 +189,11 @@ const Chatbot = () => {
   const [userName] = useState(() => getDisplayName(getStoredUser()));
   const [sessions, setSessions] = useState([]);
   const [documents, setDocuments] = useState([]);
-  const [selectedDocId, setSelectedDocId] = useState(null);
+  const [selectedDocId, setSelectedDocId] = useState('all');
+  const [ragMode, setRagMode] = useState('hybrid');
   const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [indexingProject, setIndexingProject] = useState(false);
+  const [uploadNotice, setUploadNotice] = useState('');
   const [uploadError, setUploadError] = useState('');
   const [activeSessionId, setActiveSessionId] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -207,8 +209,13 @@ const Chatbot = () => {
   const abortControllerRef = useRef(null);
   const consumedPromptRef = useRef(false);
 
-  const selectedDoc = documents.find((d) => d.id === selectedDocId) || null;
-  const activeSuggestions = selectedDoc ? pdfSuggestions : generalSuggestions;
+  const selectedDoc =
+    selectedDocId && selectedDocId !== 'all'
+      ? documents.find((d) => d.id === selectedDocId) || null
+      : null;
+
+  const activeSuggestions =
+    ragMode === 'strict_pdf' ? strictPdfSuggestions : smartSuggestions;
 
   const loadSidebarData = useCallback(async () => {
     const token = localStorage.getItem('token');
@@ -262,17 +269,18 @@ const Chatbot = () => {
   }, []);
 
   const handlePdfUpload = async (e) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
 
     setUploadError('');
+    setUploadNotice('');
     setUploadingPdf(true);
 
     try {
       const token = localStorage.getItem('token');
       const formData = new FormData();
-      formData.append('file', file);
+      files.forEach((f) => formData.append('files', f));
 
       const res = await fetch(`${API_URL}/api/rag/upload`, {
         method: 'POST',
@@ -282,19 +290,49 @@ const Chatbot = () => {
 
       const data = await res.json();
       if (!res.ok) {
-        setUploadError(data.error || 'Failed to index PDF');
+        setUploadError(data.error || 'Failed to index PDF(s)');
         return;
       }
 
-      const newDoc = data.document;
-      setDocuments((prev) => [newDoc, ...prev]);
-      setSelectedDocId(newDoc.id);
-      setActiveSessionId(null);
-      setMessages([]);
+      const added = data.documents || (data.document ? [data.document] : []);
+      setDocuments((prev) => [...added, ...prev]);
+      setSelectedDocId(added.length === 1 ? added[0].id : 'all');
+      setUploadNotice(
+        `Indexed ${added.length} PDF(s).${
+          data.errors?.length ? ` (${data.errors.length} skipped)` : ''
+        }`
+      );
     } catch (err) {
-      setUploadError(err.message || 'Network error uploading PDF');
+      setUploadError(err.message || 'Network error uploading PDF(s)');
     } finally {
       setUploadingPdf(false);
+    }
+  };
+
+  const handleIndexProjectDocs = async () => {
+    setUploadError('');
+    setUploadNotice('');
+    setIndexingProject(true);
+
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${API_URL}/api/rag/index-project`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setUploadError(data.error || 'Failed to index project documentation');
+        return;
+      }
+
+      await loadSidebarData();
+      setSelectedDocId('all');
+      setUploadNotice('Project guide indexed into RAG!');
+    } catch (err) {
+      setUploadError(err.message || 'Failed to index project docs');
+    } finally {
+      setIndexingProject(false);
     }
   };
 
@@ -308,7 +346,7 @@ const Chatbot = () => {
       });
       setDocuments((prev) => prev.filter((d) => d.id !== docId));
       if (selectedDocId === docId) {
-        setSelectedDocId(null);
+        setSelectedDocId('all');
       }
     } catch {
       // ignore
@@ -325,7 +363,9 @@ const Chatbot = () => {
       if (res.ok) {
         const data = await res.json();
         setActiveSessionId(sessionId);
-        setSelectedDocId(data.session?.document_id || null);
+        if (data.session?.document_id) {
+          setSelectedDocId(data.session.document_id);
+        }
         setMessages(
           (data.messages || []).map((m) => ({
             role: m.role,
@@ -390,7 +430,8 @@ const Chatbot = () => {
           },
           body: JSON.stringify({
             sessionId: targetSessionId,
-            documentId: selectedDocId,
+            documentId: ragMode === 'general' ? null : selectedDocId,
+            ragMode,
             mode,
             messages: updatedMessages.map((m) => ({ role: m.role, content: m.content })),
           }),
@@ -505,7 +546,7 @@ const Chatbot = () => {
         inputRef.current?.focus();
       }
     },
-    [activeSessionId, isStreaming, loadSidebarData, messages, mode, navigate, selectedDocId]
+    [activeSessionId, isStreaming, loadSidebarData, messages, mode, navigate, ragMode, selectedDocId]
   );
 
   useEffect(() => {
@@ -539,13 +580,6 @@ const Chatbot = () => {
     inputRef.current?.focus();
   };
 
-  const handleSelectDocument = (docId) => {
-    if (isStreaming) return;
-    setSelectedDocId((prev) => (prev === docId ? null : docId));
-    setActiveSessionId(null);
-    setMessages([]);
-  };
-
   const isEmpty = messages.length === 0;
 
   return (
@@ -554,18 +588,18 @@ const Chatbot = () => {
         ref={fileInputRef}
         type="file"
         accept="application/pdf,.pdf"
+        multiple
         className="sr-only"
         onChange={handlePdfUpload}
       />
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[300px_1fr] overflow-hidden">
-        {/* Left Sidebar: PDF Knowledge Base + Saved Threads + Starters */}
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[310px_1fr] overflow-hidden">
+        {/* Left Sidebar: Multi-PDF RAG Library + Project Indexer + Threads */}
         <aside className="hidden lg:flex flex-col border-r border-border bg-card/60 p-4 overflow-y-auto">
-          {/* PDF Knowledge Base */}
-          <div className="mb-5 pb-4 border-b border-border">
-            <div className="flex items-center justify-between gap-2 mb-3">
+          <div className="mb-5 pb-4 border-b border-border space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-                PDF Sources (RAG)
+                PDF Sources ({documents.length})
               </span>
               <Button
                 variant="primary"
@@ -574,14 +608,31 @@ const Chatbot = () => {
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Upload size={13} />
-                {uploadingPdf ? 'Indexing...' : 'Upload PDF'}
+                {uploadingPdf ? 'Indexing...' : 'Upload PDFs'}
               </Button>
             </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full"
+              disabled={indexingProject}
+              onClick={handleIndexProjectDocs}
+            >
+              <Layers size={13} className="text-brand-blue" />
+              {indexingProject ? 'Indexing Project Docs...' : 'Index Project Docs (README)'}
+            </Button>
+
+            {uploadNotice && (
+              <p className="rounded-lg border border-brand-green/40 bg-brand-green/15 px-3 py-1.5 text-xs font-medium text-foreground">
+                {uploadNotice}
+              </p>
+            )}
 
             {uploadError && (
               <div
                 role="alert"
-                className="mb-2.5 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
               >
                 {uploadError}
               </div>
@@ -589,10 +640,24 @@ const Chatbot = () => {
 
             {documents.length === 0 ? (
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Upload lecture notes or textbooks (PDF, up to 15 MB) to ask questions grounded strictly in that file.
+                Upload up to 15 PDFs at once (50 MB each) or index the Project Guide above.
               </p>
             ) : (
               <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                {/* Search across ALL PDFs */}
+                <button
+                  type="button"
+                  onClick={() => setSelectedDocId('all')}
+                  className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg border text-xs text-left transition-colors cursor-pointer ${
+                    selectedDocId === 'all'
+                      ? 'border-brand-green bg-brand-green/15 text-foreground font-semibold'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <Layers size={14} className="text-brand-green shrink-0" />
+                  <span className="truncate">All Knowledge PDFs ({documents.length})</span>
+                </button>
+
                 {documents.map((doc) => {
                   const isActive = selectedDocId === doc.id;
                   return (
@@ -600,11 +665,11 @@ const Chatbot = () => {
                       key={doc.id}
                       role="button"
                       tabIndex={0}
-                      onClick={() => handleSelectDocument(doc.id)}
+                      onClick={() => setSelectedDocId(doc.id)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          handleSelectDocument(doc.id);
+                          setSelectedDocId(doc.id);
                         }
                       }}
                       className={`group flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs transition-colors cursor-pointer ${
@@ -622,18 +687,21 @@ const Chatbot = () => {
                           <p className="truncate text-foreground">{doc.file_name}</p>
                           <p className="font-mono text-[10px] text-muted-foreground">
                             {doc.page_count} pg · {doc.chunk_count} chunks
+                            {doc.is_system ? ' · Built-in' : ''}
                           </p>
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        aria-label={`Delete PDF ${doc.file_name}`}
-                        onClick={(e) => handleDeleteDocument(e, doc.id)}
-                        className="opacity-0 group-hover:opacity-100 p-1 text-muted-foreground hover:text-destructive cursor-pointer shrink-0"
-                      >
-                        <Trash2 size={12} />
-                      </button>
+                      {!doc.is_system && (
+                        <button
+                          type="button"
+                          aria-label={`Delete PDF ${doc.file_name}`}
+                          onClick={(e) => handleDeleteDocument(e, doc.id)}
+                          className="opacity-0 group-hover:opacity-100 p-1 text-muted-foreground hover:text-destructive cursor-pointer shrink-0"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -654,7 +722,7 @@ const Chatbot = () => {
           </div>
 
           {sessions.length > 0 && (
-            <div className="mb-5 space-y-1 max-h-44 overflow-y-auto pr-1">
+            <div className="mb-5 space-y-1 max-h-40 overflow-y-auto pr-1">
               {sessions.map((s) => (
                 <div
                   key={s.id}
@@ -688,7 +756,7 @@ const Chatbot = () => {
           )}
 
           <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-1 mb-2">
-            {selectedDoc ? 'PDF Prompts' : 'Quick Starters'}
+            {ragMode === 'strict_pdf' ? 'PDF Prompts' : 'Quick Starters'}
           </p>
           <div className="space-y-2 flex-1">
             {activeSuggestions.map((s, idx) => {
@@ -727,67 +795,71 @@ const Chatbot = () => {
 
         {/* Right Conversation Stream */}
         <div className="flex-1 flex flex-col overflow-hidden">
-          {/* Active Source Indicator Bar */}
+          {/* Knowledge Mode Bar */}
           <div className="border-b border-border bg-card/75 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span
-                className={`size-2 rounded-full shrink-0 ${
-                  selectedDoc ? 'bg-brand-green' : 'bg-brand-orange'
-                }`}
-                aria-hidden="true"
-              />
-              {selectedDoc ? (
-                <span className="text-xs font-semibold text-foreground truncate">
-                  Strict PDF Mode: <span className="font-mono">{selectedDoc.file_name}</span>
-                </span>
-              ) : (
-                <span className="text-xs font-semibold text-foreground">
-                  General CS Tutor (connected to your quiz progress)
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                className="inline-flex rounded-lg border border-border bg-background p-0.5"
+                role="group"
+                aria-label="Knowledge mode"
+              >
+                {[
+                  { id: 'hybrid', label: 'Smart (PDFs + Activity)' },
+                  { id: 'strict_pdf', label: 'Strict PDF Only' },
+                  { id: 'general', label: 'CS & Quiz Tutor' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setRagMode(opt.id)}
+                    className={`min-h-[32px] px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                      ragMode === opt.id
+                        ? 'bg-foreground text-background'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {ragMode !== 'general' && documents.length > 0 && (
+                <span className="font-mono text-[11px] text-muted-foreground hidden sm:inline">
+                  Scope: {selectedDoc ? selectedDoc.file_name : `All (${documents.length})`}
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-2">
-              {selectedDoc && (
-                <button
-                  type="button"
-                  onClick={() => handleSelectDocument(selectedDoc.id)}
-                  className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-md border border-border bg-background text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+            {/* Mobile PDF Controls */}
+            <div className="flex lg:hidden items-center gap-2">
+              {documents.length > 0 && (
+                <select
+                  aria-label="Select PDF source"
+                  value={selectedDocId || 'all'}
+                  onChange={(e) =>
+                    setSelectedDocId(
+                      e.target.value === 'all' ? 'all' : Number(e.target.value)
+                    )
+                  }
+                  className="h-9 rounded-lg border border-border bg-background px-2 text-xs text-foreground max-w-36"
                 >
-                  <X size={12} />
-                  Exit PDF Mode
-                </button>
+                  <option value="all">All PDFs ({documents.length})</option>
+                  {documents.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.file_name}
+                    </option>
+                  ))}
+                </select>
               )}
-
-              {/* Mobile PDF Upload & Selector */}
-              <div className="flex lg:hidden items-center gap-2">
-                {documents.length > 0 && (
-                  <select
-                    aria-label="Select PDF source"
-                    value={selectedDocId || ''}
-                    onChange={(e) =>
-                      setSelectedDocId(e.target.value ? Number(e.target.value) : null)
-                    }
-                    className="h-9 rounded-lg border border-border bg-background px-2 text-xs text-foreground max-w-36"
-                  >
-                    <option value="">General Tutor</option>
-                    {documents.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.file_name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={uploadingPdf}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <Upload size={13} />
-                  {uploadingPdf ? '...' : 'PDF'}
-                </Button>
-              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={uploadingPdf}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload size={13} />
+                {uploadingPdf ? '...' : 'PDFs'}
+              </Button>
             </div>
           </div>
 
@@ -800,16 +872,18 @@ const Chatbot = () => {
           {isEmpty ? (
             <div className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-10 overflow-y-auto">
               <div className="size-14 rounded-2xl bg-card border border-border flex items-center justify-center mb-5 text-primary">
-                {selectedDoc ? <FileText size={26} /> : <Bot size={26} />}
+                {ragMode === 'strict_pdf' ? <FileText size={26} /> : <Bot size={26} />}
               </div>
 
               <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-foreground mb-2 text-center">
-                {selectedDoc ? `Ask "${selectedDoc.file_name}"` : 'Context-Aware Doubt Chat'}
+                {ragMode === 'strict_pdf'
+                  ? `Strict PDF Mode${selectedDoc ? `: ${selectedDoc.file_name}` : ''}`
+                  : 'Unified AI Study & Project Tutor'}
               </h1>
-              <p className="text-muted-foreground text-sm max-w-md text-center leading-relaxed mb-7">
-                {selectedDoc
-                  ? 'Strict PDF Mode is active. Every response is generated exclusively from this PDF with page citations.'
-                  : 'Upload a PDF on the left for strict document-only Q&A, or ask about your CS tracks below.'}
+              <p className="text-muted-foreground text-sm max-w-lg text-center leading-relaxed mb-7">
+                {ragMode === 'strict_pdf'
+                  ? 'Every answer is generated strictly from your uploaded PDF(s) with page citations.'
+                  : 'Ask anything about your recent quizzes & missed questions OR ask about your uploaded PDFs and project docs.'}
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl w-full lg:hidden">
@@ -920,11 +994,9 @@ const Chatbot = () => {
                     onChange={(e) => setInputValue(e.target.value)}
                     onKeyDown={handleKeyDown}
                     placeholder={
-                      selectedDoc
-                        ? `Ask a question strictly answered from "${selectedDoc.file_name}"...`
-                        : mode === 'socratic'
-                        ? 'Ask a question — AI Tutor will guide you with hints first...'
-                        : 'Ask anything about your quizzes, coding, or study roadmaps...'
+                      ragMode === 'strict_pdf'
+                        ? 'Ask a question strictly answered from your uploaded PDF(s)...'
+                        : 'Ask about your recent quizzes, missed questions, or uploaded PDFs...'
                     }
                     rows={1}
                     className="flex-1 resize-none bg-transparent text-base sm:text-sm text-foreground placeholder:text-muted-foreground outline-none px-2.5 py-2 max-h-40 overflow-y-auto leading-relaxed"
@@ -957,9 +1029,9 @@ const Chatbot = () => {
               </form>
 
               <p className="font-mono text-[10px] text-muted-foreground text-center mt-2">
-                {selectedDoc
-                  ? 'Strict PDF Mode: Answers are restricted exclusively to excerpts retrieved from your PDF.'
-                  : 'Verify generated code and proofs before submitting coursework.'}
+                {ragMode === 'strict_pdf'
+                  ? 'Strict PDF Mode: Responses come exclusively from retrieved PDF pages.'
+                  : 'Smart Mode: Grounded in both your live quiz activity and uploaded PDFs.'}
               </p>
             </div>
           </div>
