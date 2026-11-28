@@ -3,6 +3,7 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const router = express.Router();
 const db = require('../config/db');
+const { sendWelcomeEmail, sendLoginAlertEmail } = require('../utils/emailService');
 
 // ─── Helper: ensure security columns exist ────────────────────────
 // Runs once on startup so you don't have to manually ALTER the table.
@@ -43,6 +44,10 @@ router.post('/register', async (req, res) => {
       [name, email, hashedPassword, securityQuestion, hashedAnswer]
     );
 
+    sendWelcomeEmail({ to: email, name }).catch((err) =>
+      console.error('Welcome email failed:', err.message)
+    );
+
     res.status(201).json({ message: 'Account created successfully', userId: insertResult.rows[0].id });
   } catch (error) {
     console.error(error);
@@ -78,6 +83,15 @@ router.post('/login', async (req, res) => {
       process.env.JWT_SECRET,
       { expiresIn: '7d' } // Token expires in 7 days
     );
+
+    const ipAddress =
+      req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || 'Unknown';
+
+    sendLoginAlertEmail({
+      to: user.email,
+      name: user.name,
+      ipAddress,
+    }).catch((err) => console.error('Login alert email failed:', err.message));
 
     res.status(200).json({
       message: 'Login successful',

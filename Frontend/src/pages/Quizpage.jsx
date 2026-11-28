@@ -1,44 +1,50 @@
-import { useState, useEffect, useCallback } from "react";
-import { useParams, useNavigate } from "react-router-dom";
-import { Clock, ChevronLeft, ChevronRight, CheckCircle, AlertCircle, Lightbulb } from "lucide-react";
-import Sidebar from "../components/Dashboard/Sidebar";
-import TopBar from "../components/Dashboard/Topbar";
+import { useState, useEffect, useCallback } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import {
+  Clock,
+  ChevronLeft,
+  ChevronRight,
+  CheckCircle,
+  XCircle,
+  MessageSquare,
+} from 'lucide-react';
+import { AppShell } from '../components/ui/AppShell';
+import { Card } from '../components/ui/Card';
+import { Button } from '../components/ui/Button';
+import { Badge } from '../components/ui/Badge';
+import { getDisplayName, getStoredUser } from '../lib/utils';
 
 const QuizPage = () => {
   const { topicId } = useParams();
   const navigate = useNavigate();
 
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [topicName, setTopicName] = useState('Topic Quiz');
   const [quizData, setQuizData] = useState([]);
   const [answers, setAnswers] = useState({});
   const [timeLeft, setTimeLeft] = useState(600);
   const [submitted, setSubmitted] = useState(false);
   const [results, setResults] = useState(null);
+  const [reviewFilter, setReviewFilter] = useState('all');
   const [currentQuestion, setCurrentQuestion] = useState(0);
-  const [userName, setUserName] = useState('Student');
-
-  useEffect(() => {
-    const userdata = localStorage.getItem('user');
-    if (userdata) {
-      const user = JSON.parse(userdata);
-      setUserName(user.name || user.username || user.email?.split('@')[0] || 'Student');
-    }
-  }, []);
+  const [userName] = useState(() => getDisplayName(getStoredUser()));
 
   const submitQuiz = useCallback(async () => {
-    if (submitted || quizData.length === 0) return;
+    if (submitted || submitting || quizData.length === 0) return;
+
+    const token = localStorage.getItem('token');
+    const user = getStoredUser();
+
+    if (!token || !user?.id) {
+      alert('Please sign in to submit and save your quiz score.');
+      navigate('/login');
+      return;
+    }
 
     try {
-      const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
-
-      const user = JSON.parse(localStorage.getItem("user"));
-      const userId = user?.id;
-
-      if (!userId) {
-        alert("User not found. Please login again.");
-        navigate("/login");
-        return;
-      }
+      setSubmitting(true);
+      const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
       const answersArray = quizData.map((q) => ({
         questionId: q.question_id || q.id,
@@ -46,12 +52,13 @@ const QuizPage = () => {
       }));
 
       const response = await fetch(`${API_URL}/api/quiz/submit`, {
-        method: "POST",
+        method: 'POST',
         headers: {
-          "Content-Type": "application/json",
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          userId,
+          userId: user.id,
           topicId: Number(topicId),
           answers: answersArray,
           timeTaken: 600 - timeLeft,
@@ -60,37 +67,44 @@ const QuizPage = () => {
 
       const data = await response.json();
 
+      if (response.status === 401 || response.status === 403) {
+        alert('Your session expired. Please sign in again.');
+        navigate('/login');
+        return;
+      }
+
       if (response.ok) {
         setResults(data);
         setSubmitted(true);
       } else {
-        alert(data.error || "Failed to submit quiz");
+        alert(data.error || 'Failed to submit quiz');
       }
     } catch (error) {
-      console.error("Error submitting quiz:", error);
-      alert("Failed to submit quiz");
+      console.error('Error submitting quiz:', error);
+      alert('Failed to submit quiz');
+    } finally {
+      setSubmitting(false);
     }
-  }, [answers, navigate, quizData, submitted, timeLeft, topicId]);
+  }, [answers, navigate, quizData, submitted, submitting, timeLeft, topicId]);
 
   useEffect(() => {
     const fetchQuizQuestions = async () => {
       try {
-        const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
-
+        const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
         const response = await fetch(`${API_URL}/api/quiz/start/${topicId}`);
-
         const data = await response.json();
 
         if (response.ok) {
           setQuizData(data.questions || data);
+          if (data.topicName) setTopicName(data.topicName);
         } else {
-          alert(data.error || "Failed to load quiz");
-          navigate("/dashboard");
+          alert(data.error || 'Failed to load quiz');
+          navigate('/topics');
         }
       } catch (error) {
-        console.error("Error fetching quiz:", error);
-        alert("Failed to load quiz");
-        navigate("/dashboard");
+        console.error('Error fetching quiz:', error);
+        alert('Failed to load quiz');
+        navigate('/topics');
       } finally {
         setLoading(false);
       }
@@ -109,7 +123,6 @@ const QuizPage = () => {
           submitQuiz();
           return 0;
         }
-
         return prev - 1;
       });
     }, 1000);
@@ -120,216 +133,363 @@ const QuizPage = () => {
   const formatTime = (seconds) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
-
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, "0")}`;
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
   const handleAnswerSelect = (questionId, selectedAnswer) => {
     if (submitted) return;
-
-    setAnswers({
-      ...answers,
-      [questionId]: selectedAnswer,
-    });
+    setAnswers({ ...answers, [questionId]: selectedAnswer });
   };
 
   const handleSubmit = () => {
     if (Object.keys(answers).length !== quizData.length) {
-      alert("Please answer all questions.");
+      alert('Please answer all questions.');
       return;
     }
-
     submitQuiz();
   };
 
-  if (loading) {
-    return (
-      <div className="flex min-h-screen bg-bg-primary text-text-primary">
-        <Sidebar />
-        <div className="flex-1 ml-56">
-          <TopBar userName={userName} />
-          <main className="flex-1 p-8">
-            <div className="flex items-center justify-center h-64">
-              <div className="w-8 h-8 border-2 border-accent/30 border-t-accent rounded-full animate-spin" />
-            </div>
-          </main>
-        </div>
-      </div>
-    );
-  }
+  const handleAskAIWhy = (item) => {
+    const prompt = [
+      `Help me understand this ${topicName} question:`,
+      `Question: "${item.questionText}"`,
+      `My answer: "${item.userAnswer || 'Not answered'}"`,
+      `Correct answer: "${item.correctAnswer}"`,
+      item.explanation ? `Stored note: "${item.explanation}"` : '',
+      'Explain clearly why the correct answer works and why my choice was incorrect.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    navigate('/chatbot', { state: { prompt } });
+  };
 
   const currentQ = quizData[currentQuestion];
   const qId = currentQ?.question_id || currentQ?.id;
-  const options = currentQ ? [
-    currentQ.option_a || currentQ.option1,
-    currentQ.option_b || currentQ.option2,
-    currentQ.option_c || currentQ.option3,
-    currentQ.option_d || currentQ.option4,
-  ] : [];
+  const options = currentQ
+    ? [
+        currentQ.option_a || currentQ.option1,
+        currentQ.option_b || currentQ.option2,
+        currentQ.option_c || currentQ.option3,
+        currentQ.option_d || currentQ.option4,
+      ]
+    : [];
+
+  const reviewItems = (results?.results || []).filter((item) => {
+    if (reviewFilter === 'missed') return !item.isCorrect;
+    if (reviewFilter === 'correct') return item.isCorrect;
+    return true;
+  });
+
+  const missedCount = (results?.results || []).filter((r) => !r.isCorrect).length;
 
   return (
-    <div className="flex min-h-screen bg-bg-primary text-text-primary">
-      <Sidebar />
-
-      <div className="flex-1 ml-56">
-        <TopBar userName={userName} />
-        <main className="flex-1 p-8 max-w-4xl">
-          {/* Header */}
-          <div className="flex items-center gap-3 mb-6">
+    <AppShell userName={userName} mainClassName="max-w-5xl">
+      {loading ? (
+        <div className="flex items-center justify-center h-64">
+          <div className="size-8 border-2 border-primary/25 border-t-primary rounded-full animate-spin" />
+        </div>
+      ) : (
+        <>
+          <div className="mb-4">
             <button
-              onClick={() => navigate('/quizzes')}
-              className="flex items-center gap-1.5 text-sm text-text-muted hover:text-text-primary transition-colors"
+              type="button"
+              onClick={() => navigate('/topics')}
+              className="inline-flex items-center gap-1.5 min-h-[44px] text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             >
-              <ChevronLeft size={16} />
-              Back to Quizzes
+              <ChevronLeft size={15} />
+              Exit to Syllabus
             </button>
           </div>
 
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <h1 className="text-2xl font-bold mb-1">Data Structures Quiz</h1>
-              {!submitted && (
-                <p className="text-sm text-text-muted">
-                  Question {currentQuestion + 1} of {quizData.length}
-                </p>
-              )}
-            </div>
-            {!submitted && (
-              <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-bg-secondary border border-white/[0.06]">
-                <Clock size={16} className="text-accent" />
-                <span className="text-sm font-mono font-semibold text-accent">{formatTime(timeLeft)}</span>
-              </div>
-            )}
-          </div>
+          {submitted && results ? (
+            <div className="space-y-6">
+              {/* Summary Header Card */}
+              <Card className="p-6 sm:p-8 border-success/35">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+                  <div>
+                    <Badge variant={results.percentage >= 70 ? 'success' : 'warning'} className="mb-3">
+                      Quiz Completed · {topicName}
+                    </Badge>
+                    <div className="flex items-baseline gap-3">
+                      <span className="font-editorial text-4xl sm:text-5xl font-bold text-foreground tabular-nums">
+                        {results.score}/{results.totalQuestions}
+                      </span>
+                      <span className="font-mono text-base font-bold text-primary">
+                        {results.percentage}% Accuracy
+                      </span>
+                    </div>
+                    <p className="text-sm text-muted-foreground mt-2">
+                      Review each explanation below or jump straight into Gemini Doubt Chat on any missed question.
+                    </p>
+                  </div>
 
-          {/* Progress bar */}
-          {!submitted && (
-            <div className="w-full h-1 rounded-full bg-white/[0.06] mb-8 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-accent to-accent-light transition-all duration-500"
-                style={{ width: `${((currentQuestion + 1) / quizData.length) * 100}%` }}
-              />
-            </div>
-          )}
+                  <div className="flex flex-wrap gap-3 shrink-0">
+                    <Button variant="primary" size="md" onClick={() => navigate('/dashboard')}>
+                      Go to Dashboard
+                    </Button>
+                    <Button variant="outline" size="md" onClick={() => navigate('/topics')}>
+                      Try Another Topic
+                    </Button>
+                  </div>
+                </div>
+              </Card>
 
-          {/* Results */}
-          {submitted && results && (
-            <div className="mb-8 neon-card neon-border-green p-8 text-center">
-              <div className="w-16 h-16 rounded-full bg-accent/15 flex items-center justify-center mx-auto mb-4">
-                <CheckCircle size={32} className="text-accent" />
-              </div>
-              <h2 className="text-2xl font-bold mb-2">Quiz Completed!</h2>
-              <p className="text-5xl text-accent font-bold text-glow-green mb-1">
-                {results.score}/{results.totalQuestions}
-              </p>
-              <p className="text-text-muted mb-6">{results.percentage}% Score</p>
-              <div className="flex items-center justify-center gap-3">
-                <button
-                  onClick={() => navigate("/dashboard")}
-                  className="px-6 py-3 rounded-xl btn-neon font-semibold"
-                >
-                  Go to Dashboard
-                </button>
-                <button
-                  onClick={() => navigate("/quizzes")}
-                  className="px-6 py-3 rounded-xl border border-white/[0.08] text-text-secondary hover:bg-white/[0.04] transition-colors"
-                >
-                  Try Another Quiz
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Current Question */}
-          {!submitted && currentQ && (
-            <div className="neon-card p-6 mb-6">
-              <h2 className="text-lg font-semibold mb-6 leading-relaxed">
-                {currentQ.question_text || currentQ.question}
-              </h2>
-
-              <div className="space-y-3">
-                {options.map((option, idx) => {
-                  const labels = ['A', 'B', 'C', 'D'];
-                  const isSelected = answers[qId] === option;
-                  return (
-                    <label
-                      key={option}
-                      className={`flex items-center gap-4 p-4 rounded-xl border cursor-pointer transition-all duration-200 ${
-                        isSelected
-                          ? "bg-accent/10 border-accent/30"
-                          : "border-white/[0.06] hover:border-white/[0.12] hover:bg-white/[0.02]"
+              {/* Review Filter Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-editorial text-xl font-bold text-foreground">
+                  Question-by-Question Review
+                </h2>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Filter reviewed questions">
+                  {[
+                    { id: 'all', label: `All (${results.results?.length || 0})` },
+                    { id: 'missed', label: `Missed (${missedCount})` },
+                    {
+                      id: 'correct',
+                      label: `Correct (${(results.results?.length || 0) - missedCount})`,
+                    },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setReviewFilter(tab.id)}
+                      className={`min-h-[40px] px-3.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                        reviewFilter === tab.id
+                          ? 'bg-foreground text-background border-foreground'
+                          : 'bg-card text-muted-foreground border-border hover:text-foreground'
                       }`}
                     >
-                      <div className={`w-8 h-8 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all ${
-                        isSelected
-                          ? 'border-accent bg-accent text-bg-primary'
-                          : 'border-white/20 text-text-muted'
-                      }`}>
-                        <span className="text-xs font-bold">{labels[idx]}</span>
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Per-Question Explanations + Ask AI Why */}
+              <div className="space-y-4">
+                {reviewItems.map((item, idx) => (
+                  <Card
+                    key={item.questionId || idx}
+                    className={`p-5 sm:p-6 ${
+                      item.isCorrect ? 'border-success/35' : 'border-destructive/35'
+                    }`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-3">
+                      <div className="flex items-start gap-2.5">
+                        {item.isCorrect ? (
+                          <CheckCircle size={18} className="text-success shrink-0 mt-0.5" />
+                        ) : (
+                          <XCircle size={18} className="text-destructive shrink-0 mt-0.5" />
+                        )}
+                        <h3 className="text-base font-bold text-foreground leading-snug">
+                          {item.questionText}
+                        </h3>
                       </div>
-                      <input
-                        type="radio"
-                        name={`question-${qId}`}
-                        value={option}
-                        checked={isSelected}
-                        onChange={() => handleAnswerSelect(qId, option)}
-                        disabled={submitted}
-                        className="sr-only"
-                      />
-                      <span className={`text-sm ${isSelected ? 'text-text-primary font-medium' : 'text-text-secondary'}`}>{option}</span>
-                    </label>
-                  );
-                })}
+
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="shrink-0"
+                        onClick={() => handleAskAIWhy(item)}
+                      >
+                        <MessageSquare size={14} className="text-primary" />
+                        Ask AI Why
+                      </Button>
+                    </div>
+
+                    <div className="grid sm:grid-cols-2 gap-3 text-sm mb-3">
+                      <div className="rounded-lg border border-border bg-background px-3.5 py-2.5">
+                        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground block mb-0.5">
+                          Your Answer
+                        </span>
+                        <span
+                          className={`font-semibold ${
+                            item.isCorrect ? 'text-success' : 'text-destructive'
+                          }`}
+                        >
+                          {item.userAnswer || 'Not answered'}
+                        </span>
+                      </div>
+
+                      <div className="rounded-lg border border-border bg-background px-3.5 py-2.5">
+                        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground block mb-0.5">
+                          Correct Answer
+                        </span>
+                        <span className="font-semibold text-success">{item.correctAnswer}</span>
+                      </div>
+                    </div>
+
+                    {item.explanation && (
+                      <div className="rounded-lg bg-secondary/60 border border-border px-4 py-3 text-sm text-foreground leading-relaxed">
+                        <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-primary block mb-1">
+                          Explanation
+                        </span>
+                        {item.explanation}
+                      </div>
+                    )}
+                  </Card>
+                ))}
               </div>
             </div>
-          )}
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-[1fr_240px] gap-6 items-start">
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-mono text-xs font-semibold uppercase tracking-widest text-primary">
+                      {topicName}
+                    </p>
+                    <h1 className="font-editorial text-2xl font-bold text-foreground mt-0.5">
+                      Question {currentQuestion + 1} of {quizData.length}
+                    </h1>
+                  </div>
 
-          {/* Explanation Box (shown after submission) */}
-          {submitted && currentQ && (
-            <div className="neon-card neon-border-green p-5 mb-6">
-              <div className="flex items-center gap-2 mb-3">
-                <Lightbulb size={18} className="text-accent" />
-                <span className="text-sm font-semibold text-accent">Explanation</span>
+                  <div className="flex items-center gap-2 px-3.5 min-h-[44px] rounded-lg bg-card border border-border">
+                    <Clock size={15} className="text-primary" />
+                    <span className="font-mono text-sm font-bold text-foreground tabular-nums">
+                      {formatTime(timeLeft)}
+                    </span>
+                  </div>
+                </div>
+
+                {currentQ && (
+                  <Card className="p-6 sm:p-7">
+                    <h2 className="font-editorial text-xl font-bold text-foreground mb-6 leading-snug">
+                      {currentQ.question_text || currentQ.question}
+                    </h2>
+
+                    <div className="space-y-3">
+                      {options.map((option, idx) => {
+                        const labels = ['A', 'B', 'C', 'D'];
+                        const isSelected = answers[qId] === option;
+                        return (
+                          <label
+                            key={option}
+                            className={`flex items-center gap-4 min-h-[52px] p-4 rounded-xl border cursor-pointer transition-colors ${
+                              isSelected
+                                ? 'bg-primary/10 border-primary text-foreground'
+                                : 'bg-background border-border hover:border-foreground/25 hover:bg-secondary/50'
+                            }`}
+                          >
+                            <div
+                              className={`size-8 rounded-lg border flex items-center justify-center font-mono text-xs font-bold shrink-0 transition-colors ${
+                                isSelected
+                                  ? 'border-primary bg-primary text-primary-foreground'
+                                  : 'border-border bg-secondary text-muted-foreground'
+                              }`}
+                            >
+                              {labels[idx]}
+                            </div>
+                            <input
+                              type="radio"
+                              name={`question-${qId}`}
+                              value={option}
+                              checked={isSelected}
+                              onChange={() => handleAnswerSelect(qId, option)}
+                              disabled={submitted}
+                              className="sr-only"
+                            />
+                            <span
+                              className={`text-sm leading-relaxed ${
+                                isSelected ? 'text-foreground font-semibold' : 'text-foreground/85'
+                              }`}
+                            >
+                              {option}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </Card>
+                )}
+
+                <div className="flex items-center justify-between">
+                  <Button
+                    variant="outline"
+                    size="md"
+                    onClick={() => setCurrentQuestion(Math.max(0, currentQuestion - 1))}
+                    disabled={currentQuestion === 0}
+                  >
+                    <ChevronLeft size={15} />
+                    Previous
+                  </Button>
+
+                  {currentQuestion === quizData.length - 1 ? (
+                    <Button
+                      variant="primary"
+                      size="md"
+                      onClick={handleSubmit}
+                      disabled={submitting}
+                    >
+                      {submitting ? 'Submitting...' : 'Submit Quiz'}
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="primary"
+                      size="md"
+                      onClick={() =>
+                        setCurrentQuestion(Math.min(quizData.length - 1, currentQuestion + 1))
+                      }
+                    >
+                      Next
+                      <ChevronRight size={15} />
+                    </Button>
+                  )}
+                </div>
               </div>
-              <p className="text-sm text-text-secondary leading-relaxed">
-                Review your answers above. Each question tests a fundamental concept. Keep practicing to improve your understanding.
-              </p>
-            </div>
-          )}
 
-          {/* Navigation */}
-          {!submitted && (
-            <div className="flex items-center justify-between">
-              <button
-                onClick={() => setCurrentQuestion(Math.max(0, currentQuestion - 1))}
-                disabled={currentQuestion === 0}
-                className="px-5 py-2.5 rounded-xl border border-white/[0.08] text-text-secondary hover:bg-white/[0.04] transition-colors disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-2"
-              >
-                <ChevronLeft size={16} />
-                Previous
-              </button>
+              <Card className="p-5 space-y-4 lg:sticky lg:top-24">
+                <div>
+                  <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Question Map
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
+                    {Object.keys(answers).length} of {quizData.length} answered
+                  </p>
+                </div>
 
-              {currentQuestion === quizData.length - 1 ? (
-                <button
+                <div className="grid grid-cols-4 gap-2">
+                  {quizData.map((q, idx) => {
+                    const id = q.question_id || q.id;
+                    const isAnswered = Boolean(answers[id]);
+                    const isCurrent = idx === currentQuestion;
+                    return (
+                      <button
+                        key={id || idx}
+                        type="button"
+                        aria-label={`Go to question ${idx + 1}`}
+                        onClick={() => setCurrentQuestion(idx)}
+                        className={`min-h-[44px] rounded-lg font-mono text-xs font-bold border transition-colors cursor-pointer ${
+                          isCurrent
+                            ? 'border-primary bg-primary text-primary-foreground'
+                            : isAnswered
+                            ? 'border-accent/40 bg-accent/15 text-foreground'
+                            : 'border-border bg-background text-muted-foreground hover:bg-secondary'
+                        }`}
+                      >
+                        {idx + 1}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <Button
+                  variant="primary"
+                  size="md"
+                  className="w-full"
                   onClick={handleSubmit}
-                  className="px-6 py-2.5 rounded-xl btn-neon font-semibold"
+                  disabled={submitting || Object.keys(answers).length !== quizData.length}
                 >
-                  Submit Quiz
-                </button>
-              ) : (
-                <button
-                  onClick={() => setCurrentQuestion(Math.min(quizData.length - 1, currentQuestion + 1))}
-                  className="px-5 py-2.5 rounded-xl btn-neon font-semibold inline-flex items-center gap-2"
-                >
-                  Next
-                  <ChevronRight size={16} />
-                </button>
-              )}
+                  {submitting
+                    ? 'Submitting...'
+                    : `Submit (${Object.keys(answers).length}/${quizData.length})`}
+                </Button>
+              </Card>
             </div>
           )}
-        </main>
-      </div>
-    </div>
+        </>
+      )}
+    </AppShell>
   );
 };
 

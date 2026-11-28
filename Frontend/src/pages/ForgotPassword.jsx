@@ -1,21 +1,22 @@
 import { useState } from 'react';
-import Navbar from '../components/Navbar';
 import { useNavigate, Link } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, CheckCircle2, KeyRound, LockKeyhole, Mail, ShieldQuestion } from 'lucide-react';
-
-const SECURITY_QUESTIONS = [
-  'What is your favorite color?',
-  'What was the name of your first pet?',
-  'What city were you born in?',
-  "What is your mother's maiden name?",
-  'What was your childhood nickname?',
-  'What is the name of your favorite teacher?',
-];
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  KeyRound,
+  LockKeyhole,
+  Mail,
+  ShieldQuestion,
+} from 'lucide-react';
+import Navbar from '../components/Navbar';
+import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { Input, Label } from '../components/ui/Input';
 
 const ForgotPassword = () => {
   const navigate = useNavigate();
 
-  // step: 1 = enter email, 2 = answer security question, 3 = set new password, 4 = success
   const [step, setStep] = useState(1);
   const [email, setEmail] = useState('');
   const [securityQuestion, setSecurityQuestion] = useState('');
@@ -27,11 +28,13 @@ const ForgotPassword = () => {
 
   const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
-  // Step 1 — Look up the user's security question by email
   const handleEmailSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!email) { setError('Please enter your email.'); return; }
+    if (!email) {
+      setError('Please enter your email.');
+      return;
+    }
 
     setLoading(true);
     try {
@@ -56,11 +59,13 @@ const ForgotPassword = () => {
     }
   };
 
-  // Step 2 — Verify the security answer
   const handleAnswerSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!securityAnswer.trim()) { setError('Please enter your answer.'); return; }
+    if (!securityAnswer.trim()) {
+      setError('Please enter your answer.');
+      return;
+    }
 
     setLoading(true);
     try {
@@ -84,12 +89,17 @@ const ForgotPassword = () => {
     }
   };
 
-  // Step 3 — Reset the password
   const handlePasswordReset = async (e) => {
     e.preventDefault();
     setError('');
-    if (newPassword.length < 6) { setError('Password must be at least 6 characters.'); return; }
-    if (newPassword !== confirmPassword) { setError('Passwords do not match.'); return; }
+    if (newPassword.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
 
     setLoading(true);
     try {
@@ -113,52 +123,23 @@ const ForgotPassword = () => {
     }
   };
 
-  /* ─── Step indicator ─── */
   const stepLabels = ['Email', 'Verify', 'Reset'];
-  const StepIndicator = () => (
-    <div className="flex items-center justify-center gap-1 mb-8">
-      {stepLabels.map((label, i) => {
-        const idx = i + 1;
-        const isActive = step >= idx;
-        const isCurrent = step === idx;
-        return (
-          <div key={label} className="flex items-center gap-1">
-            <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-all duration-300
-              ${isCurrent ? 'bg-accent/20 text-accent border border-accent/30 shadow-[0_0_12px_rgba(0,200,150,0.15)]' :
-                isActive ? 'bg-accent/10 text-accent/60' : 'bg-white/[0.04] text-text-muted'}`}>
-              {isActive && idx < step ? <CheckCircle2 size={12} /> : <span className="w-4 text-center">{idx}</span>}
-              <span className="hidden sm:inline">{label}</span>
-            </div>
-            {i < stepLabels.length - 1 && (
-              <div className={`w-6 h-px transition-colors duration-300 ${step > idx ? 'bg-accent/40' : 'bg-white/[0.08]'}`} />
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
 
   return (
-    <div className="min-h-screen bg-bg-primary">
+    <div className="min-h-screen bg-background text-foreground editorial-grid">
       <Navbar />
 
-      {/* Background glows */}
-      <div className="fixed top-1/3 left-1/4 w-[400px] h-[300px] bg-accent/[0.03] rounded-full blur-[120px] pointer-events-none" />
-      <div className="fixed bottom-1/4 right-1/4 w-[350px] h-[250px] bg-purple/[0.04] rounded-full blur-[100px] pointer-events-none" />
-
-      <main className="max-w-lg mx-auto pt-32 pb-20 px-4 sm:px-6 relative z-10">
-        <div className="rounded-2xl border border-white/[0.06] bg-bg-secondary/60 backdrop-blur-xl p-6 sm:p-8">
-
-          {/* Header */}
-          <div className="mb-2 flex items-center gap-3">
-            <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-accent/10 border border-accent/20">
-              <KeyRound size={20} className="text-accent" />
+      <main className="max-w-md mx-auto pt-32 pb-20 px-4 sm:px-6">
+        <Card className="p-6 sm:p-7 shadow-sm">
+          <div className="mb-6 flex items-center gap-3.5">
+            <div className="flex items-center justify-center size-11 rounded-xl bg-primary/10 border border-primary/25 text-primary shrink-0">
+              <KeyRound size={20} />
             </div>
             <div>
-              <h2 className="text-2xl font-bold text-text-primary">
-                {step === 4 ? 'All done!' : 'Reset password'}
-              </h2>
-              <p className="text-xs text-text-muted">
+              <h1 className="font-editorial text-2xl font-bold text-foreground">
+                {step === 4 ? 'Password updated' : 'Reset password'}
+              </h1>
+              <p className="text-xs text-muted-foreground mt-0.5">
                 {step === 1 && 'Enter the email you signed up with.'}
                 {step === 2 && 'Answer your security question.'}
                 {step === 3 && 'Choose a new password.'}
@@ -167,186 +148,175 @@ const ForgotPassword = () => {
             </div>
           </div>
 
-          {step < 4 && <StepIndicator />}
+          {step < 4 && (
+            <div className="flex items-center justify-center gap-1.5 mb-7">
+              {stepLabels.map((label, i) => {
+                const idx = i + 1;
+                const isActive = step >= idx;
+                const isCurrent = step === idx;
+                return (
+                  <div key={label} className="flex items-center gap-1.5">
+                    <div
+                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full font-mono text-[11px] font-semibold ${
+                        isCurrent
+                          ? 'bg-primary/15 text-primary border border-primary/30'
+                          : isActive
+                          ? 'bg-success/15 text-success border border-success/25'
+                          : 'bg-secondary text-muted-foreground border border-border'
+                      }`}
+                    >
+                      {isActive && idx < step ? <CheckCircle2 size={12} /> : <span>0{idx}</span>}
+                      <span>{label}</span>
+                    </div>
+                    {i < stepLabels.length - 1 && (
+                      <div className={`w-5 h-px ${step > idx ? 'bg-primary/50' : 'bg-border'}`} />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
-          {/* Error */}
           {error && (
-            <div className="mb-5 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-300">
+            <div
+              role="alert"
+              className="mb-5 rounded-lg border border-destructive/25 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive"
+            >
               {error}
             </div>
           )}
 
-          {/* ─── STEP 1 — Email ─── */}
           {step === 1 && (
             <form onSubmit={handleEmailSubmit} className="space-y-4">
               <div>
-                <label className="mb-2 block text-sm font-medium text-text-secondary">Email address</label>
-                <div className="relative">
-                  <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-text-muted" size={16} />
-                  <input
-                    type="email"
-                    id="forgot-email"
-                    className="w-full pl-11 pr-4 py-3 rounded-xl bg-bg-card border border-white/[0.06]
-                               text-text-primary placeholder:text-text-muted
-                               focus:outline-none focus:border-accent/30 focus:ring-1 focus:ring-accent/10 transition-all"
-                    placeholder="you@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    autoFocus
-                  />
-                </div>
+                <Label htmlFor="forgot-email">Email address</Label>
+                <Input
+                  id="forgot-email"
+                  type="email"
+                  icon={Mail}
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  autoFocus
+                />
               </div>
 
-              <button
-                className="w-full py-3 px-4 rounded-xl font-semibold btn-neon disabled:opacity-50 disabled:cursor-not-allowed"
-                type="submit"
-                disabled={loading}
-              >
-                <span className="inline-flex items-center justify-center gap-2">
-                  {loading ? 'Looking up…' : 'Continue'}
-                  {!loading && <ArrowRight size={18} />}
-                </span>
-              </button>
+              <Button type="submit" size="lg" className="w-full" disabled={loading}>
+                {loading ? 'Looking up...' : 'Continue'}
+                {!loading && <ArrowRight size={16} />}
+              </Button>
             </form>
           )}
 
-          {/* ─── STEP 2 — Security question ─── */}
           {step === 2 && (
             <form onSubmit={handleAnswerSubmit} className="space-y-4">
-              <div className="rounded-xl bg-accent/[0.06] border border-accent/10 px-4 py-3">
-                <p className="text-xs font-semibold uppercase tracking-widest text-accent/60 mb-1">Your security question</p>
-                <p className="text-sm font-medium text-text-primary">{securityQuestion}</p>
+              <div className="rounded-lg bg-secondary/70 border border-border px-4 py-3">
+                <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-primary mb-1">
+                  Security Question
+                </p>
+                <p className="text-sm font-medium text-foreground">{securityQuestion}</p>
               </div>
 
               <div>
-                <label className="mb-2 block text-sm font-medium text-text-secondary">Your answer</label>
-                <div className="relative">
-                  <ShieldQuestion className="absolute left-4 top-1/2 -translate-y-1/2 text-text-muted" size={16} />
-                  <input
-                    type="text"
-                    id="forgot-answer"
-                    className="w-full pl-11 pr-4 py-3 rounded-xl bg-bg-card border border-white/[0.06]
-                               text-text-primary placeholder:text-text-muted
-                               focus:outline-none focus:border-accent/30 focus:ring-1 focus:ring-accent/10 transition-all"
-                    placeholder="Enter your answer"
-                    value={securityAnswer}
-                    onChange={(e) => setSecurityAnswer(e.target.value)}
-                    required
-                    autoFocus
-                  />
-                </div>
+                <Label htmlFor="forgot-answer">Your answer</Label>
+                <Input
+                  id="forgot-answer"
+                  icon={ShieldQuestion}
+                  placeholder="Enter your answer"
+                  value={securityAnswer}
+                  onChange={(e) => setSecurityAnswer(e.target.value)}
+                  required
+                  autoFocus
+                />
               </div>
 
               <div className="flex gap-3">
-                <button
+                <Button
                   type="button"
-                  onClick={() => { setStep(1); setError(''); setSecurityAnswer(''); }}
-                  className="flex-1 py-3 px-4 rounded-xl font-semibold border border-white/[0.08] text-text-secondary
-                             hover:bg-white/[0.04] transition-colors"
+                  variant="outline"
+                  size="lg"
+                  className="flex-1"
+                  onClick={() => {
+                    setStep(1);
+                    setError('');
+                    setSecurityAnswer('');
+                  }}
                 >
-                  <span className="inline-flex items-center justify-center gap-2">
-                    <ArrowLeft size={16} /> Back
-                  </span>
-                </button>
-                <button
-                  className="flex-[2] py-3 px-4 rounded-xl font-semibold btn-neon disabled:opacity-50 disabled:cursor-not-allowed"
-                  type="submit"
-                  disabled={loading}
-                >
-                  <span className="inline-flex items-center justify-center gap-2">
-                    {loading ? 'Verifying…' : 'Verify'}
-                    {!loading && <ArrowRight size={18} />}
-                  </span>
-                </button>
+                  <ArrowLeft size={15} />
+                  Back
+                </Button>
+                <Button type="submit" size="lg" className="flex-[2]" disabled={loading}>
+                  {loading ? 'Verifying...' : 'Verify'}
+                  {!loading && <ArrowRight size={16} />}
+                </Button>
               </div>
             </form>
           )}
 
-          {/* ─── STEP 3 — New password ─── */}
           {step === 3 && (
             <form onSubmit={handlePasswordReset} className="space-y-4">
               <div>
-                <label className="mb-2 block text-sm font-medium text-text-secondary">New password</label>
-                <div className="relative">
-                  <LockKeyhole className="absolute left-4 top-1/2 -translate-y-1/2 text-text-muted" size={16} />
-                  <input
-                    type="password"
-                    id="forgot-new-password"
-                    className="w-full pl-11 pr-4 py-3 rounded-xl bg-bg-card border border-white/[0.06]
-                               text-text-primary placeholder:text-text-muted
-                               focus:outline-none focus:border-accent/30 focus:ring-1 focus:ring-accent/10 transition-all"
-                    placeholder="At least 6 characters"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    required
-                    autoFocus
-                  />
-                </div>
+                <Label htmlFor="forgot-new-password">New password</Label>
+                <Input
+                  id="forgot-new-password"
+                  type="password"
+                  icon={LockKeyhole}
+                  placeholder="At least 6 characters"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  required
+                  autoFocus
+                />
               </div>
 
               <div>
-                <label className="mb-2 block text-sm font-medium text-text-secondary">Confirm new password</label>
-                <div className="relative">
-                  <LockKeyhole className="absolute left-4 top-1/2 -translate-y-1/2 text-text-muted" size={16} />
-                  <input
-                    type="password"
-                    id="forgot-confirm-password"
-                    className="w-full pl-11 pr-4 py-3 rounded-xl bg-bg-card border border-white/[0.06]
-                               text-text-primary placeholder:text-text-muted
-                               focus:outline-none focus:border-accent/30 focus:ring-1 focus:ring-accent/10 transition-all"
-                    placeholder="Re-enter new password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    required
-                  />
-                </div>
+                <Label htmlFor="forgot-confirm-password">Confirm new password</Label>
+                <Input
+                  id="forgot-confirm-password"
+                  type="password"
+                  icon={LockKeyhole}
+                  placeholder="Re-enter new password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                />
               </div>
 
-              <button
-                className="w-full py-3 px-4 rounded-xl font-semibold btn-neon disabled:opacity-50 disabled:cursor-not-allowed"
-                type="submit"
-                disabled={loading}
-              >
-                <span className="inline-flex items-center justify-center gap-2">
-                  {loading ? 'Resetting…' : 'Reset password'}
-                  {!loading && <ArrowRight size={18} />}
-                </span>
-              </button>
+              <Button type="submit" size="lg" className="w-full" disabled={loading}>
+                {loading ? 'Resetting...' : 'Reset password'}
+                {!loading && <ArrowRight size={16} />}
+              </Button>
             </form>
           )}
 
-          {/* ─── STEP 4 — Success ─── */}
           {step === 4 && (
             <div className="text-center space-y-5 py-4">
-              <div className="mx-auto w-16 h-16 rounded-full bg-accent/10 border border-accent/20 flex items-center justify-center">
-                <CheckCircle2 size={32} className="text-accent" />
+              <div className="mx-auto size-16 rounded-full bg-success/10 border border-success/25 flex items-center justify-center text-success">
+                <CheckCircle2 size={30} />
               </div>
               <div>
-                <p className="text-lg font-semibold text-text-primary">Password updated!</p>
-                <p className="text-sm text-text-muted mt-1">You can now sign in with your new password.</p>
+                <p className="text-lg font-bold text-foreground">All set!</p>
+                <p className="text-sm text-muted-foreground mt-1">
+                  You can now sign in with your new password.
+                </p>
               </div>
-              <button
-                onClick={() => navigate('/login')}
-                className="w-full py-3 px-4 rounded-xl font-semibold btn-neon"
-              >
-                <span className="inline-flex items-center justify-center gap-2">
-                  Go to Sign in <ArrowRight size={18} />
-                </span>
-              </button>
+              <Button size="lg" className="w-full" onClick={() => navigate('/login')}>
+                Go to Sign in
+                <ArrowRight size={16} />
+              </Button>
             </div>
           )}
 
-          {/* Footer link */}
           {step < 4 && (
-            <p className="mt-6 text-sm text-center text-text-muted">
+            <p className="mt-6 text-sm text-center text-muted-foreground">
               Remember your password?{' '}
-              <Link to="/login" className="text-accent hover:text-accent-light font-medium transition-colors">
+              <Link to="/login" className="text-primary font-semibold hover:underline">
                 Sign in
               </Link>
             </p>
           )}
-        </div>
+        </Card>
       </main>
     </div>
   );

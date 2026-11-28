@@ -1,86 +1,102 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Menu, X } from 'lucide-react';
+import { ThemeToggle } from './ui/ThemeToggle';
+import { Button } from './ui/Button';
+import { focusRing, cn } from '../lib/utils';
 
 const Navbar = () => {
   const [menuOpen, setMenuOpen] = useState(false);
-  const navLinks = ['Home', 'Features', 'Courses', 'Pricing', 'About'];
+  const navLinks = [
+    { label: 'Method', href: '/#method' },
+    { label: 'Curriculum', href: '/#curriculum' },
+    { label: 'Interactive Demo', href: '/#home' },
+  ];
 
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 bg-bg-primary/80 backdrop-blur-xl border-b border-border">
+    <nav className="fixed top-0 left-0 right-0 z-50 bg-background/90 backdrop-blur-md border-b border-border">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
-
-          {/* LOGO */}
-          <Link to="/" className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-accent to-accent-dark flex items-center justify-center shadow-lg shadow-accent/20">
-              <span className="text-bg-primary text-sm font-bold">AT</span>
+          <Link to="/" className={cn('flex items-center gap-2.5 rounded-lg py-1', focusRing)}>
+            <div className="size-9 rounded-lg bg-foreground text-background flex items-center justify-center font-mono text-xs font-bold tracking-tight">
+              AT
             </div>
-            <span className="text-lg font-bold text-text-primary">
+            <span className="font-editorial text-xl font-bold text-foreground">
               AI Tutor
             </span>
           </Link>
 
-          {/* DESKTOP NAV LINKS */}
           <div className="hidden md:flex items-center gap-1">
             {navLinks.map((item) => (
               <a
-                key={item}
-                href={`#${item.toLowerCase()}`}
-                className="px-4 py-2 text-sm font-medium text-text-secondary
-                           rounded-lg transition-all duration-200
-                           hover:text-text-primary hover:bg-white/5"
+                key={item.label}
+                href={item.href}
+                className={cn(
+                  'inline-flex items-center min-h-[44px] px-3.5 text-sm font-medium text-muted-foreground rounded-lg transition-colors hover:text-foreground hover:bg-secondary',
+                  focusRing
+                )}
               >
-                {item}
+                {item.label}
               </a>
             ))}
           </div>
 
-          {/* DESKTOP AUTH BUTTONS */}
-          <div className="hidden md:flex items-center gap-3">
-            <Link to="/login" className="px-5 py-2 text-sm font-medium text-text-secondary
-                               rounded-lg border border-border
-                               transition-all duration-200
-                               hover:text-text-primary hover:border-accent/30 hover:bg-accent/5">
-              Log in
+          <div className="hidden md:flex items-center gap-2.5">
+            <ThemeToggle />
+            <Link to="/login">
+              <Button variant="ghost" size="md">
+                Log in
+              </Button>
             </Link>
-            <Link to="/signup" className="px-5 py-2 text-sm font-semibold text-bg-primary
-                               rounded-lg btn-neon">
-              Sign up
+            <Link to="/signup">
+              <Button variant="primary" size="md">
+                Open Studio
+              </Button>
             </Link>
           </div>
 
-          {/* MOBILE HAMBURGER */}
-          <button
-            className="md:hidden p-2 text-text-secondary hover:text-text-primary"
-            onClick={() => setMenuOpen(!menuOpen)}
-          >
-            {menuOpen ? '✕' : '☰'}
-          </button>
+          <div className="flex md:hidden items-center gap-2">
+            <ThemeToggle />
+            <button
+              type="button"
+              aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={menuOpen}
+              className={cn(
+                'inline-flex items-center justify-center size-11 rounded-lg border border-border bg-card text-foreground cursor-pointer',
+                focusRing
+              )}
+              onClick={() => setMenuOpen((prev) => !prev)}
+            >
+              {menuOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* MOBILE MENU */}
       {menuOpen && (
-        <div className="md:hidden px-4 pb-4 border-t border-border bg-bg-primary/95 backdrop-blur-xl">
-          {navLinks.map((item) => (
-            <a
-              key={item}
-              href={`#${item.toLowerCase()}`}
-              onClick={() => setMenuOpen(false)}
-              className="block px-4 py-3 text-sm text-text-secondary
-                         hover:text-text-primary transition-colors"
-            >
-              {item}
-            </a>
-          ))}
-          <div className="pt-3 flex flex-col gap-2">
-            <Link to="/login" className="w-full py-2.5 text-sm text-text-secondary text-center
-                               rounded-lg border border-border">
-              Log in
+        <div className="md:hidden px-4 pb-5 pt-2 border-t border-border bg-background/95 backdrop-blur-md animate-fade-in">
+          <div className="space-y-1">
+            {navLinks.map((item) => (
+              <a
+                key={item.label}
+                href={item.href}
+                onClick={() => setMenuOpen(false)}
+                className="flex items-center min-h-[44px] px-3 text-sm font-medium text-muted-foreground rounded-lg hover:text-foreground hover:bg-secondary transition-colors"
+              >
+                {item.label}
+              </a>
+            ))}
+          </div>
+          <div className="pt-4 mt-3 border-t border-border flex flex-col gap-2">
+            <Link to="/login" onClick={() => setMenuOpen(false)}>
+              <Button variant="outline" className="w-full">
+                Log in
+              </Button>
             </Link>
-            <Link to="/signup" className="w-full py-2.5 text-sm font-semibold text-bg-primary text-center
-                               rounded-lg btn-neon">
-              Sign up
+            <Link to="/signup" onClick={() => setMenuOpen(false)}>
+              <Button variant="primary" className="w-full">
+                Open Studio
+              </Button>
             </Link>
           </div>
         </div>

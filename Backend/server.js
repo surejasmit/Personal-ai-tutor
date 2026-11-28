@@ -23,7 +23,7 @@ const profileRoutes = require('./routes/profile');
 app.use('/api/profile', profileRoutes);
 
 // recommendation routes
-const recommendationRoutes = require('./routes/recommendation')
+const recommendationRoutes = require('./routes/recommendation');
 app.use('/api/recommendation', recommendationRoutes);
 
 // My progress routes
@@ -34,7 +34,11 @@ app.use('/api/myprogress', myProgressRoutes);
 const chatbotRoutes = require('./routes/chatbot');
 app.use('/api/chatbot', chatbotRoutes);
 
+// PDF RAG routes (pgvector + Gemini Embeddings)
+const ragRoutes = require('./routes/rag');
+app.use('/api/rag', ragRoutes);
+
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
+  console.log(`Server running on port ${PORT}`);
 });

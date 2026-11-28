@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import Sidebar from '../components/Dashboard/Sidebar';
-import TopBar from '../components/Dashboard/Topbar';
-  
+import { Moon, Sun } from 'lucide-react';
+import { AppShell } from '../components/ui/AppShell';
+import { Card } from '../components/ui/Card';
+import { Input, Label } from '../components/ui/Input';
+import { Button } from '../components/ui/Button';
+import { useTheme } from '../context/useTheme';
+
 const Profile = () => {
   const navigate = useNavigate();
+  const { theme, setTheme } = useTheme();
   const [userName, setUserName] = useState('');
   const [userEmail, setUserEmail] = useState('');
   const [loading, setLoading] = useState(true);
@@ -14,11 +19,7 @@ const Profile = () => {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  const [profileForm, setProfileForm] = useState({
-    name: '',
-    email: '',
-  });
-
+  const [profileForm, setProfileForm] = useState({ name: '', email: '' });
   const [passwordForm, setPasswordForm] = useState({
     currentPassword: '',
     newPassword: '',
@@ -54,10 +55,7 @@ const Profile = () => {
         const user = data.user;
         setUserName(user.name || '');
         setUserEmail(user.email || '');
-        setProfileForm({
-          name: user.name || '',
-          email: user.email || '',
-        });
+        setProfileForm({ name: user.name || '', email: user.email || '' });
       } catch (err) {
         setError(err.message || 'Network error while loading profile');
       } finally {
@@ -139,11 +137,7 @@ const Profile = () => {
         return;
       }
 
-      setPasswordForm({
-        currentPassword: '',
-        newPassword: '',
-        confirmPassword: '',
-      });
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
       setMessage('Password changed successfully');
     } catch (err) {
       setError(err.message || 'Network error while changing password');
@@ -153,192 +147,207 @@ const Profile = () => {
   };
 
   return (
-    <div className="flex min-h-screen bg-bg-primary text-text-primary">
-      <Sidebar />
+    <AppShell userName={userName} mainClassName="max-w-4xl">
+      <div className="mb-8">
+        <p className="font-mono text-[11px] font-semibold uppercase tracking-widest text-primary mb-1.5">
+          Account &amp; Preferences
+        </p>
+        <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-foreground">
+          Profile Settings
+        </h1>
+        <p className="text-muted-foreground text-sm mt-1">
+          Manage your student identity, password, and studio theme.
+        </p>
+      </div>
 
-      <div className="flex-1 ml-56">
-        <TopBar userName={userName} />
-
-        <main className="p-8 max-w-5xl">
-          <div className="mb-8">
-            <h1 className="text-2xl font-bold mb-1">Profile Settings</h1>
-            <p className="text-text-muted text-sm">View and update your account information.</p>
-          </div>
-
-          {loading ? (
-            <div className="neon-card p-6 flex items-center justify-center">
-              <div className="w-8 h-8 border-2 border-accent/30 border-t-accent rounded-full animate-spin" />
+      {loading ? (
+        <Card className="p-8 flex items-center justify-center">
+          <div className="size-8 border-2 border-primary/25 border-t-primary rounded-full animate-spin" />
+        </Card>
+      ) : (
+        <div className="space-y-6">
+          {(message || error) && (
+            <div
+              role="alert"
+              className={`px-4 py-3 rounded-xl border text-sm font-medium ${
+                error
+                  ? 'bg-destructive/10 border-destructive/25 text-destructive'
+                  : 'bg-success/10 border-success/25 text-success'
+              }`}
+            >
+              {error || message}
             </div>
-          ) : (
-            <>
-              {(message || error) && (
-                <div
-                  className={`mb-6 px-4 py-3 rounded-xl border ${
-                    error
-                      ? 'bg-red-500/10 border-red-500/20 text-red-300'
-                      : 'bg-accent/10 border-accent/20 text-accent-light'
-                  }`}
-                >
-                  {error || message}
-                </div>
+          )}
+
+          <Card className="overflow-hidden">
+            <div className="flex border-b border-border px-2">
+              <button
+                type="button"
+                onClick={() => setActiveTab('profile')}
+                className={`px-5 py-3.5 text-sm font-semibold transition-colors border-b-2 ${
+                  activeTab === 'profile'
+                    ? 'text-primary border-primary'
+                    : 'text-muted-foreground border-transparent hover:text-foreground'
+                }`}
+              >
+                Edit Profile
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('password')}
+                className={`px-5 py-3.5 text-sm font-semibold transition-colors border-b-2 ${
+                  activeTab === 'password'
+                    ? 'text-primary border-primary'
+                    : 'text-muted-foreground border-transparent hover:text-foreground'
+                }`}
+              >
+                Change Password
+              </button>
+            </div>
+
+            <div className="p-6">
+              {activeTab === 'profile' && (
+                <form onSubmit={handleProfileSubmit} className="space-y-4 max-w-xl">
+                  <div>
+                    <Label htmlFor="profile-name">Full Name</Label>
+                    <Input
+                      id="profile-name"
+                      type="text"
+                      value={profileForm.name}
+                      onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
+                      placeholder="Your name"
+                    />
+                  </div>
+
+                  <div>
+                    <Label htmlFor="profile-email">Email Address</Label>
+                    <Input
+                      id="profile-email"
+                      type="email"
+                      value={profileForm.email}
+                      onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value })}
+                      placeholder="Your email"
+                    />
+                  </div>
+
+                  <div className="pt-2 flex flex-wrap items-center gap-3">
+                    <Button type="submit" variant="primary" disabled={savingProfile}>
+                      {savingProfile ? 'Saving...' : 'Save Changes'}
+                    </Button>
+                    <Button type="button" variant="outline" onClick={() => navigate('/dashboard')}>
+                      Back to Dashboard
+                    </Button>
+                  </div>
+                </form>
               )}
 
-              <div className="neon-card overflow-hidden">
-                <div className="flex border-b border-white/[0.04]">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('profile')}
-                    className={`px-6 py-4 text-sm font-medium transition-colors ${
-                      activeTab === 'profile'
-                        ? 'text-accent border-b-2 border-accent'
-                        : 'text-text-muted hover:text-text-primary'
-                    }`}
-                  >
-                    Edit Profile
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('password')}
-                    className={`px-6 py-4 text-sm font-medium transition-colors ${
-                      activeTab === 'password'
-                        ? 'text-accent border-b-2 border-accent'
-                        : 'text-text-muted hover:text-text-primary'
-                    }`}
-                  >
-                    Change Password
-                  </button>
-                </div>
+              {activeTab === 'password' && (
+                <form onSubmit={handlePasswordSubmit} className="space-y-4 max-w-xl">
+                  <div>
+                    <Label htmlFor="current-password">Current Password</Label>
+                    <Input
+                      id="current-password"
+                      type="password"
+                      value={passwordForm.currentPassword}
+                      onChange={(e) =>
+                        setPasswordForm({ ...passwordForm, currentPassword: e.target.value })
+                      }
+                      placeholder="Current password"
+                    />
+                  </div>
 
-                <div className="p-6">
-                  {activeTab === 'profile' && (
-                    <form onSubmit={handleProfileSubmit} className="space-y-5 max-w-xl">
-                      <div>
-                        <label className="block text-sm font-medium text-text-secondary mb-2">
-                          Full Name
-                        </label>
-                        <input
-                          type="text"
-                          value={profileForm.name}
-                          onChange={(e) =>
-                            setProfileForm({ ...profileForm, name: e.target.value })
-                          }
-                          className="w-full px-4 py-3 rounded-xl bg-bg-card border border-white/[0.06] text-text-primary outline-none focus:border-accent/30 focus:ring-1 focus:ring-accent/10 transition-all"
-                          placeholder="Your name"
-                        />
-                      </div>
+                  <div>
+                    <Label htmlFor="new-password">New Password</Label>
+                    <Input
+                      id="new-password"
+                      type="password"
+                      value={passwordForm.newPassword}
+                      onChange={(e) =>
+                        setPasswordForm({ ...passwordForm, newPassword: e.target.value })
+                      }
+                      placeholder="New password"
+                    />
+                  </div>
 
-                      <div>
-                        <label className="block text-sm font-medium text-text-secondary mb-2">
-                          Email Address
-                        </label>
-                        <input
-                          type="email"
-                          value={profileForm.email}
-                          onChange={(e) =>
-                            setProfileForm({ ...profileForm, email: e.target.value })
-                          }
-                          className="w-full px-4 py-3 rounded-xl bg-bg-card border border-white/[0.06] text-text-primary outline-none focus:border-accent/30 focus:ring-1 focus:ring-accent/10 transition-all"
-                          placeholder="Your email"
-                        />
-                      </div>
+                  <div>
+                    <Label htmlFor="confirm-password">Confirm New Password</Label>
+                    <Input
+                      id="confirm-password"
+                      type="password"
+                      value={passwordForm.confirmPassword}
+                      onChange={(e) =>
+                        setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })
+                      }
+                      placeholder="Confirm new password"
+                    />
+                  </div>
 
-                      <div className="pt-2 flex items-center gap-3">
-                        <button
-                          type="submit"
-                          disabled={savingProfile}
-                          className="px-5 py-3 rounded-xl btn-neon font-semibold disabled:opacity-50"
-                        >
-                          {savingProfile ? 'Saving...' : 'Save Changes'}
-                        </button>
+                  <div className="pt-2">
+                    <Button type="submit" variant="primary" disabled={savingPassword}>
+                      {savingPassword ? 'Changing...' : 'Change Password'}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </Card>
 
-                        <button
-                          type="button"
-                          onClick={() => navigate('/dashboard')}
-                          className="px-5 py-3 rounded-xl border border-white/[0.08] text-text-secondary hover:bg-white/[0.04] transition-colors"
-                        >
-                          Back to Dashboard
-                        </button>
-                      </div>
-                    </form>
-                  )}
-
-                  {activeTab === 'password' && (
-                    <form onSubmit={handlePasswordSubmit} className="space-y-5 max-w-xl">
-                      <div>
-                        <label className="block text-sm font-medium text-text-secondary mb-2">
-                          Current Password
-                        </label>
-                        <input
-                          type="password"
-                          value={passwordForm.currentPassword}
-                          onChange={(e) =>
-                            setPasswordForm({ ...passwordForm, currentPassword: e.target.value })
-                          }
-                          className="w-full px-4 py-3 rounded-xl bg-bg-card border border-white/[0.06] text-text-primary outline-none focus:border-accent/30 focus:ring-1 focus:ring-accent/10 transition-all"
-                          placeholder="Current password"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-sm font-medium text-text-secondary mb-2">
-                          New Password
-                        </label>
-                        <input
-                          type="password"
-                          value={passwordForm.newPassword}
-                          onChange={(e) =>
-                            setPasswordForm({ ...passwordForm, newPassword: e.target.value })
-                          }
-                          className="w-full px-4 py-3 rounded-xl bg-bg-card border border-white/[0.06] text-text-primary outline-none focus:border-accent/30 focus:ring-1 focus:ring-accent/10 transition-all"
-                          placeholder="New password"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-sm font-medium text-text-secondary mb-2">
-                          Confirm New Password
-                        </label>
-                        <input
-                          type="password"
-                          value={passwordForm.confirmPassword}
-                          onChange={(e) =>
-                            setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })
-                          }
-                          className="w-full px-4 py-3 rounded-xl bg-bg-card border border-white/[0.06] text-text-primary outline-none focus:border-accent/30 focus:ring-1 focus:ring-accent/10 transition-all"
-                          placeholder="Confirm new password"
-                        />
-                      </div>
-
-                      <div className="pt-2 flex items-center gap-3">
-                        <button
-                          type="submit"
-                          disabled={savingPassword}
-                          className="px-5 py-3 rounded-xl btn-neon font-semibold disabled:opacity-50"
-                        >
-                          {savingPassword ? 'Changing...' : 'Change Password'}
-                        </button>
-                      </div>
-                    </form>
-                  )}
-                </div>
+          {/* Theme Preference + Summary */}
+          <div className="grid sm:grid-cols-2 gap-5">
+            <Card className="p-6">
+              <h2 className="text-base font-bold text-foreground mb-1">Appearance</h2>
+              <p className="text-xs text-muted-foreground mb-4">
+                Choose your preferred studio contrast.
+              </p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setTheme('light')}
+                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border text-xs font-semibold transition-all ${
+                    theme === 'light'
+                      ? 'border-primary bg-primary/10 text-primary'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <Sun size={14} />
+                  Light Paper
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTheme('dark')}
+                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border text-xs font-semibold transition-all ${
+                    theme === 'dark'
+                      ? 'border-primary bg-primary/10 text-primary'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <Moon size={14} />
+                  Dark Carbon
+                </button>
               </div>
+            </Card>
 
-              <div className="mt-6 neon-card p-6">
-                <h2 className="text-base font-semibold mb-3">Current Account Info</h2>
-                <div className="space-y-2 text-sm text-text-secondary">
-                  <p>
-                    <span className="text-text-muted">Name:</span> {userName || 'N/A'}
-                  </p>
-                  <p>
-                    <span className="text-text-muted">Email:</span> {userEmail || 'N/A'}
-                  </p>
-                </div>
+            <Card className="p-6">
+              <h2 className="text-base font-bold text-foreground mb-3">Current Account Info</h2>
+              <div className="space-y-2 text-sm">
+                <p className="text-foreground">
+                  <span className="font-mono text-xs uppercase tracking-wider text-muted-foreground mr-2">
+                    Name:
+                  </span>
+                  {userName || 'N/A'}
+                </p>
+                <p className="text-foreground">
+                  <span className="font-mono text-xs uppercase tracking-wider text-muted-foreground mr-2">
+                    Email:
+                  </span>
+                  {userEmail || 'N/A'}
+                </p>
               </div>
-            </>
-          )}
-        </main>
-      </div>
-    </div>
+            </Card>
+          </div>
+        </div>
+      )}
+    </AppShell>
   );
 };
 

@@ -1,19 +1,31 @@
+import { cn } from '../../lib/utils';
+
 const StatsCard = ({ icon: Icon, title, value, change, changeLabel, iconBg, iconColor }) => {
   return (
-    <div className="neon-card p-5 hover:border-accent/15 group">
-      <div className="flex items-start justify-between">
-        {/* Left Side - Text Content */}
-        <div>
-          <p className="text-text-muted text-xs font-medium uppercase tracking-wider mb-2">{title}</p>
-          <h3 className="text-2xl font-bold text-text-primary mb-1.5">{value}</h3>
-          <p className="text-accent text-xs font-semibold">
-            {change} <span className="text-text-muted font-normal">{changeLabel}</span>
+    <div className="rounded-xl border border-border bg-card p-5 transition-all duration-200 hover:border-primary/40 hover:-translate-y-0.5 group">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+            {title}
+          </p>
+          <h3 className="font-editorial text-3xl font-bold text-foreground tabular-nums mb-1.5">
+            {value}
+          </h3>
+          <p className="text-xs font-semibold text-primary">
+            {change}{' '}
+            {changeLabel && (
+              <span className="text-muted-foreground font-normal">{changeLabel}</span>
+            )}
           </p>
         </div>
 
-        {/* Right Side - Icon */}
-        <div className={`w-11 h-11 ${iconBg} rounded-xl flex items-center justify-center transition-transform duration-300 group-hover:scale-110`}>
-          <Icon size={20} className={iconColor} />
+        <div
+          className={cn(
+            'size-10 rounded-lg border border-border flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105',
+            iconBg || 'bg-secondary'
+          )}
+        >
+          <Icon size={18} className={iconColor || 'text-primary'} />
         </div>
       </div>
     </div>
