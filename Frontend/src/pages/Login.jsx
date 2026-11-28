@@ -35,11 +35,9 @@ const Login = () => {
         return;
       }
 
-      // Save token and user data
       localStorage.setItem('token', data.token);
       localStorage.setItem('user', JSON.stringify(data.user));
 
-      // Navigate to dashboard
       navigate('/dashboard');
     } catch (err) {
       setError(err.message || 'Network error. Please try again.');
@@ -49,7 +47,7 @@ const Login = () => {
   };
 
   return (
-    <div className="min-h-screen bg-bg-primary">
+    <div className="page-shell min-h-screen text-slate-100">
       <Navbar />
 
       {/* Background glows */}
@@ -72,24 +70,9 @@ const Login = () => {
               Pick up where<br />
               <span className="bg-gradient-to-r from-accent to-purple bg-clip-text text-transparent">you left off</span>
             </h1>
-
-            <p className="text-lg text-text-secondary leading-relaxed max-w-lg">
-              Sign in to access your personalized dashboard, continue your learning
-              path, and track your progress in real time.
+            <p className="mt-5 max-w-xl text-lg leading-8 text-text-secondary">
+              Access your dashboard, quizzes, AI recommendations, and progress insights from one polished workspace.
             </p>
-
-            <div className="pt-4 space-y-4">
-              {[
-                { icon: '🔒', text: 'Secure & encrypted login' },
-                { icon: '📈', text: 'Your progress saved automatically' },
-                { icon: '🚀', text: 'Jump back into learning instantly' },
-              ].map((item) => (
-                <div key={item.text} className="flex items-center gap-3">
-                  <span className="text-2xl">{item.icon}</span>
-                  <span className="text-text-secondary">{item.text}</span>
-                </div>
-              ))}
-            </div>
           </section>
 
           {/* RIGHT - Login Form */}
@@ -159,9 +142,9 @@ const Login = () => {
                 </button>
               </form>
 
-              <p className="mt-6 text-sm text-center text-text-muted">
-                Don&apos;t have an account?{' '}
-                <Link to="/signup" className="text-accent hover:text-accent-light font-medium transition-colors">
+              <p className="mt-7 text-center text-sm text-text-muted">
+                Don't have an account?{' '}
+                <Link to="/signup" className="font-semibold text-accent hover:text-accent-light transition-colors">
                   Create one
                 </Link>
               </p>

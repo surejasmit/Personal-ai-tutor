@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-const GEMINI_MODEL = 'gemini-2.0-flash';
+const GEMINI_MODEL = 'gemini-2.0-flash-lite';
 const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent?alt=sse&key=${GEMINI_API_KEY}`;
 
 const SYSTEM_INSTRUCTION = `You are an expert AI tutor for students. Your name is "AI Tutor".
@@ -51,9 +51,9 @@ router.post('/message', async (req, res) => {
             },
             contents,
             generationConfig: {
-                temperature: 0.7,
-                topP: 0.95,
-                maxOutputTokens: 8192,
+                temperature: 0.5,
+                topP: 0.8,
+                maxOutputTokens: 1024,
             }
         };
 
@@ -74,7 +74,25 @@ router.post('/message', async (req, res) => {
         if (!response.ok) {
             const errorBody = await response.text();
             console.error('Gemini API error:', response.status, errorBody);
-            res.write(`data: ${JSON.stringify({ error: `Gemini API error: ${response.status}` })}\n\n`);
+
+            // Gemini rate limit
+            if (response.status === 429) {
+                res.write(
+                    `data: ${JSON.stringify({
+                        error: "AI limit reached. Please wait and try again later."
+                    })}\n\n`
+                );
+
+                res.write('data: [DONE]\n\n');
+                return res.end();
+            }
+
+            res.write(
+                `data: ${JSON.stringify({
+                    error: `Gemini API error: ${response.status}`
+                })}\n\n`
+            );
+
             res.write('data: [DONE]\n\n');
             return res.end();
         }
